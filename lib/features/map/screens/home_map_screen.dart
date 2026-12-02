@@ -8,7 +8,6 @@ import 'package:flutter_map/flutter_map.dart' as fm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart' as ll;
-import 'package:maplibre_gl/maplibre_gl.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_theme.dart';
@@ -19,7 +18,6 @@ import '../../../core/utils/polyline_interpolator.dart';
 import '../../../data/models/favorite_item.dart';
 import '../../../data/models/live_vehicle.dart';
 import '../../../data/models/transit_route.dart';
-import '../../../data/models/transit_stop.dart';
 import '../../routing/routing_provider.dart';
 import '../../routing/widgets/guided_navigation_overlay.dart';
 import '../../routing/widgets/route_options_sheet.dart';
@@ -77,18 +75,9 @@ class HomeMapScreen extends ConsumerStatefulWidget {
 
 class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     with SingleTickerProviderStateMixin {
-  static const _stopsSourceId = 'noponto-stops-source';
-  static const _stopsClusterLayerId = 'noponto-stops-clusters';
-  static const _stopsClusterCountLayerId = 'noponto-stops-cluster-count';
-  static const _stopsLayerId = 'noponto-stops-layer';
-  static const _routeSourceId = 'noponto-route-source';
-  static const _routeLayerId = 'noponto-route-layer';
-  static const _vehiclesSourceId = 'noponto-vehicles-source';
-  static const _vehiclesLayerId = 'noponto-vehicles-layer';
-
   /// Matriz Uber Dark (invert + hue-rotate 180° calibrado):
   /// mantém água AZUL MEIA-NOITE, parques VERDE ESMERALDA, rodovias ÂMBAR
-  /// e transforma o fundo claro em slate-navy escuro (#111720) — 1 único passe GPU.
+  /// e transforma o fundo claro em slate-navy escuro (#111720) em 1 único passe GPU.
   static const List<double> _uberDarkColorMatrix = <double>[
     0.55, -1.35, -0.14, 0, 244,
     -0.41, -0.41, -0.14, 0, 248,
@@ -104,10 +93,8 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     0, 0, 0, 1, 0,
   ];
 
-  MapLibreMapController? _mapController;
-  final fm.MapController _desktopMapController = fm.MapController();
+  final fm.MapController _mapController = fm.MapController();
   final CachedDiskTileProvider _cachedTileProvider = CachedDiskTileProvider();
-  bool _styleReady = false;
 
   PolylineInterpolator? _polylineInterpolator;
   final Map<String, _AnimatedVehicleTrack> _vehicleTracks = {};
@@ -140,11 +127,10 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
   Timer? _viewportDebounce;
   int _lastFramePushMs = 0;
 
-  bool get _useDesktopFallbackMap =>
+  bool get _isMobilePlatform =>
       !kIsWeb &&
-      (defaultTargetPlatform == TargetPlatform.linux ||
-          defaultTargetPlatform == TargetPlatform.windows ||
-          defaultTargetPlatform == TargetPlatform.macOS);
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
 
   @override
   void initState() {
@@ -164,14 +150,11 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
   }
 
   double _safeCurrentZoom([double fallback = 14.6]) {
-    if (_useDesktopFallbackMap) {
-      try {
-        return _desktopMapController.camera.zoom;
-      } catch (_) {
-        return fallback;
-      }
+    try {
+      return _mapController.camera.zoom;
+    } catch (_) {
+      return fallback;
     }
-    return _mapController?.cameraPosition?.zoom ?? fallback;
   }
 
   /// Move a câmera preservando o zoom atual quando [zoom] é nulo ou quando
@@ -187,13 +170,11 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
         ? currentZoom
         : (preserveCloserZoom ? math.max(currentZoom, zoom) : zoom);
 
-    if (_useDesktopFallbackMap) {
-      _lastKnownCameraCenter = ll.LatLng(lat, lng);
-      _desktopMapController.move(ll.LatLng(lat, lng), targetZoom);
-    } else {
-      _mapController?.animateCamera(
-        CameraUpdate.newLatLngZoom(LatLng(lat, lng), targetZoom),
-      );
+    _lastKnownCameraCenter = ll.LatLng(lat, lng);
+    try {
+      _mapController.move(ll.LatLng(lat, lng), targetZoom);
+    } catch (_) {
+      // Mapa ainda montando no primeiro frame
     }
   }
 
@@ -216,7 +197,7 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
   }
 
   Future<void> _initLocation() async {
-    if (_useDesktopFallbackMap) {
+    if (!_isMobilePlatform) {
       await ref.read(mapStateProvider.notifier).refreshNearbyStops();
       _scheduleViewportRefresh(-7.18, -7.08, -34.92, -34.82);
       return;
@@ -252,123 +233,7 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     }
   }
 
-  Future<void> _onStyleLoaded() async {
-    final controller = _mapController;
-    if (controller == null) return;
-    _styleReady = true;
-
-    final isDark = Theme.of(context).brightness == Brightness.dark;
-
-    await controller.addSource(
-      _routeSourceId,
-      const GeojsonSourceProperties(
-        data: {'type': 'FeatureCollection', 'features': []},
-      ),
-    );
-    await controller.addLineLayer(
-      _routeSourceId,
-      _routeLayerId,
-      LineLayerProperties(
-        lineColor: isDark ? '#3B82F6' : '#276EF1',
-        lineWidth: 5.5,
-        lineJoin: 'round',
-        lineCap: 'round',
-      ),
-    );
-
-    await controller.addSource(
-      _stopsSourceId,
-      const GeojsonSourceProperties(
-        data: {'type': 'FeatureCollection', 'features': []},
-        cluster: true,
-        clusterRadius: 50,
-        clusterMaxZoom: 15,
-      ),
-    );
-    await controller.addCircleLayer(
-      _stopsSourceId,
-      _stopsClusterLayerId,
-      CircleLayerProperties(
-        circleRadius: 15.0,
-        circleColor: isDark ? '#1B232F' : '#111315',
-        circleStrokeColor: isDark ? '#06C167' : '#FFFFFF',
-        circleStrokeWidth: 2.0,
-      ),
-      filter: const ['has', 'point_count'],
-    );
-    await controller.addSymbolLayer(
-      _stopsSourceId,
-      _stopsClusterCountLayerId,
-      const SymbolLayerProperties(
-        textField: ['get', 'point_count_abbreviated'],
-        textSize: 12.0,
-        textColor: '#FFFFFF',
-      ),
-      filter: const ['has', 'point_count'],
-    );
-    await controller.addCircleLayer(
-      _stopsSourceId,
-      _stopsLayerId,
-      CircleLayerProperties(
-        circleRadius: 6.5,
-        circleColor: isDark ? '#F8FAFC' : '#111315',
-        circleStrokeColor: isDark ? '#111720' : '#FFFFFF',
-        circleStrokeWidth: 2.0,
-      ),
-      filter: const ['!', ['has', 'point_count']],
-    );
-
-    await controller.addSource(
-      _vehiclesSourceId,
-      const GeojsonSourceProperties(
-        data: {'type': 'FeatureCollection', 'features': []},
-      ),
-    );
-    await controller.addCircleLayer(
-      _vehiclesSourceId,
-      _vehiclesLayerId,
-      const CircleLayerProperties(
-        circleRadius: 9.0,
-        circleColor: '#06C167',
-        circleStrokeColor: '#FFFFFF',
-        circleStrokeWidth: 2.8,
-      ),
-    );
-
-    final state = ref.read(mapStateProvider);
-    await _syncStopsLayer(state.mapStops);
-    await _syncRouteLayer(state.selectedRoute);
-    _updateVehicleTracks(state.liveVehicles, state.pollingIntervalMs);
-  }
-
-  Future<void> _syncStopsLayer(List<TransitStop> stops) async {
-    if (_useDesktopFallbackMap || !_styleReady || _mapController == null) {
-      return;
-    }
-    final features = stops
-        .map(
-          (s) => {
-            'type': 'Feature',
-            'id': s.code,
-            'geometry': {
-              'type': 'Point',
-              'coordinates': [s.lng, s.lat],
-            },
-            'properties': {
-              'code': s.code,
-              'name': s.displayLabel,
-            },
-          },
-        )
-        .toList();
-
-    await _mapController!.setGeoJsonSource(_stopsSourceId, {
-      'type': 'FeatureCollection',
-      'features': features,
-    });
-  }
-
-  Future<void> _syncRouteLayer(TransitRouteDetails? route) async {
+  void _syncRouteLayer(TransitRouteDetails? route) {
     _hasFocusedActiveRouteVehicles = false;
     _userTookCameraControl = false;
     _followingVehiclePrefix = null;
@@ -389,36 +254,6 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
         preserveCloserZoom: true,
       );
     }
-
-    if (_useDesktopFallbackMap || !_styleReady || _mapController == null) {
-      return;
-    }
-
-    if (route == null || route.polylineCoordinates.length < 2) {
-      await _mapController!.setGeoJsonSource(_routeSourceId, {
-        'type': 'FeatureCollection',
-        'features': [],
-      });
-      await _mapController!.setGeoJsonSource(_vehiclesSourceId, {
-        'type': 'FeatureCollection',
-        'features': [],
-      });
-      return;
-    }
-
-    await _mapController!.setGeoJsonSource(_routeSourceId, {
-      'type': 'FeatureCollection',
-      'features': [
-        {
-          'type': 'Feature',
-          'geometry': {
-            'type': 'LineString',
-            'coordinates': route.polylineCoordinates,
-          },
-          'properties': {'code': route.summary.code},
-        },
-      ],
-    });
   }
 
   void _updateVehicleTracks(List<LiveVehicle> vehicles, int pollingIntervalMs) {
@@ -479,11 +314,10 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
       }
     } else if (_vehicleTracks.isEmpty && _animationTicker.isActive) {
       _animationTicker.stop();
-      _pushVehiclesGeoJson();
     }
   }
 
-  /// Loop suave a 60fps SEM `setState` na tela inteira — atualiza somente `_posesNotifier`.
+  /// Loop suave a 60fps SEM `setState` na tela inteira (atualiza somente `_posesNotifier`).
   void _onAnimationTick(Duration elapsed) {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (nowMs - _lastFramePushMs < 16) return;
@@ -516,49 +350,19 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
 
     _posesNotifier.value = nextPoses;
 
-    if (_useDesktopFallbackMap) {
-      // Só move a câmera se o usuário tocou explicitamente para seguir um ônibus
-      // E não está fazendo gesto de zoom/pan no momento — sempre mantendo o zoom exato!
-      if (_followingVehiclePrefix != null &&
-          nowMs - _lastUserGestureMs >= 450) {
-        final target = nextPoses[_followingVehiclePrefix!];
-        if (target != null) {
-          final currentZoom = _safeCurrentZoom();
-          final nextCenter = ll.LatLng(target.lat, target.lng);
-          _lastKnownCameraCenter = nextCenter;
-          _desktopMapController.move(nextCenter, currentZoom);
-        }
+    // Só move a câmera se o usuário tocou explicitamente para seguir um ônibus
+    // E não está fazendo gesto de zoom/pan no momento, sempre mantendo o zoom exato!
+    if (_followingVehiclePrefix != null && nowMs - _lastUserGestureMs >= 450) {
+      final target = nextPoses[_followingVehiclePrefix!];
+      if (target != null) {
+        final currentZoom = _safeCurrentZoom();
+        final nextCenter = ll.LatLng(target.lat, target.lng);
+        _lastKnownCameraCenter = nextCenter;
+        try {
+          _mapController.move(nextCenter, currentZoom);
+        } catch (_) {}
       }
-    } else {
-      _pushVehiclesGeoJson();
     }
-  }
-
-  void _pushVehiclesGeoJson() {
-    if (_useDesktopFallbackMap || !_styleReady || _mapController == null) {
-      return;
-    }
-    final features = _posesNotifier.value.entries
-        .map(
-          (entry) => {
-            'type': 'Feature',
-            'id': entry.key,
-            'geometry': {
-              'type': 'Point',
-              'coordinates': [entry.value.lng, entry.value.lat],
-            },
-            'properties': {
-              'prefix': entry.key,
-              'bearing': entry.value.bearing,
-            },
-          },
-        )
-        .toList();
-
-    _mapController!.setGeoJsonSource(_vehiclesSourceId, {
-      'type': 'FeatureCollection',
-      'features': features,
-    });
   }
 
   void _openSearchSheet({String initialQuery = ''}) {
@@ -591,11 +395,9 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
   }
 
   ll.LatLng _safeCurrentCenter(MapUiState mapState) {
-    if (_useDesktopFallbackMap) {
-      try {
-        return _desktopMapController.camera.center;
-      } catch (_) {}
-    }
+    try {
+      return _mapController.camera.center;
+    } catch (_) {}
     return ll.LatLng(mapState.userLat, mapState.userLng);
   }
 
@@ -619,15 +421,13 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     bool isDark,
   ) {
     final palette = context.npColors;
-
-    if (_useDesktopFallbackMap) {
-      final plannedItinerary = routingState.selectedItinerary;
-      final routePoints = plannedItinerary == null
-          ? (mapState.selectedRoute?.polylineCoordinates
-                  .map((c) => ll.LatLng(c[1], c[0]))
-                  .toList() ??
-              const <ll.LatLng>[])
-          : const <ll.LatLng>[];
+    final plannedItinerary = routingState.selectedItinerary;
+    final routePoints = plannedItinerary == null
+        ? (mapState.selectedRoute?.polylineCoordinates
+                .map((c) => ll.LatLng(c[1], c[0]))
+                .toList() ??
+            const <ll.LatLng>[])
+        : const <ll.LatLng>[];
 
       // Polilinhas multimodais (caminhada tracejada cinza + ônibus sólido colorido)
       final plannedPolylines = <fm.Polyline>[];
@@ -733,8 +533,8 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
       }
 
       return fm.FlutterMap(
-        key: const ValueKey('noponto-desktop-map'),
-        mapController: _desktopMapController,
+        key: const ValueKey('noponto-main-map'),
+        mapController: _mapController,
         options: fm.MapOptions(
           initialCenter: ll.LatLng(mapState.userLat, mapState.userLng),
           initialZoom: 14.6,
@@ -981,31 +781,6 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
           ),
         ],
       );
-    }
-
-    return MapLibreMap(
-      key: ValueKey<bool>(isDark),
-      styleString:
-          isDark ? AppConfig.mapOledDarkStyleUrl : AppConfig.mapLightStyleUrl,
-      initialCameraPosition: CameraPosition(
-        target: LatLng(mapState.userLat, mapState.userLng),
-        zoom: 14.8,
-      ),
-      myLocationEnabled: true,
-      myLocationTrackingMode: MyLocationTrackingMode.none,
-      trackCameraPosition: true,
-      compassEnabled: false,
-      onCameraIdle: () {
-        if (_hasFocusedActiveRouteVehicles) {
-          _userTookCameraControl = true;
-        }
-      },
-      onMapCreated: (controller) {
-        _mapController = controller;
-        _styleReady = false;
-      },
-      onStyleLoadedCallback: _onStyleLoaded,
-    );
   }
 
   @override
@@ -1032,9 +807,6 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     });
 
     ref.listen<MapUiState>(mapStateProvider, (previous, next) {
-      if (previous?.mapStops != next.mapStops) {
-        _syncStopsLayer(next.mapStops);
-      }
       if (previous?.selectedRoute?.summary.code !=
           next.selectedRoute?.summary.code) {
         _syncRouteLayer(next.selectedRoute);
