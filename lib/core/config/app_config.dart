@@ -13,7 +13,7 @@ class AppConfig {
   );
 
   /// Domínio oficial de produção da API NoPonto (usado automaticamente em builds release).
-  static const String productionApiBaseUrl = 'https://api.nopono.yandev.cc';
+  static const String productionApiBaseUrl = 'https://api-noponto.yandev.cc';
 
   /// URL base da API NestJS do NoPonto.
   /// - Override explícito: `--dart-define=API_BASE_URL=...`

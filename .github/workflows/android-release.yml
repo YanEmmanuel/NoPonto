@@ -7,13 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Tag da release (ex: v0.3.0)"
+        description: "Tag da release (ex: v0.3.5)"
         required: true
-        default: "v0.3.0"
+        default: "v0.3.5"
       api_base_url:
         description: "URL da API NoPonto em produção"
         required: true
-        default: "https://api.nopono.yandev.cc"
+        default: "https://api-noponto.yandev.cc"
 
 permissions:
   contents: write
@@ -48,6 +48,39 @@ jobs:
       - name: Rodar testes unitários
         run: flutter test
 
+      - name: Configurar mirror Google do Maven Central (evita 429)
+        shell: bash
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          def GOOGLE_MAVEN_CENTRAL = "https://maven-central.storage-download.googleapis.com/maven2/"
+
+          def rewriteRepos = { RepositoryHandler repos ->
+              repos.each { repo ->
+                  if (repo instanceof MavenArtifactRepository) {
+                      def url = repo.url.toString()
+                      if (url.startsWith("https://repo.maven.apache.org/maven2") ||
+                          url.startsWith("https://repo1.maven.org/maven2")) {
+                          repo.setUrl(GOOGLE_MAVEN_CENTRAL)
+                      }
+                  }
+              }
+              repos.addFirst(repos.maven { url = GOOGLE_MAVEN_CENTRAL })
+          }
+
+          gradle.settingsEvaluated { settings ->
+              rewriteRepos(settings.pluginManagement.repositories)
+              rewriteRepos(settings.dependencyResolutionManagement.repositories)
+          }
+
+          gradle.projectsLoaded { g ->
+              g.rootProject.allprojects { proj ->
+                  rewriteRepos(proj.buildscript.repositories)
+                  rewriteRepos(proj.repositories)
+              }
+          }
+          EOF
+
       - name: Resolver tag e URL da API
         id: meta
         shell: bash
@@ -57,7 +90,7 @@ jobs:
             API_URL="${{ github.event.inputs.api_base_url }}"
           else
             TAG="${GITHUB_REF_NAME}"
-            API_URL="${{ vars.API_BASE_URL || 'https://api.nopono.yandev.cc' }}"
+            API_URL="${{ vars.API_BASE_URL || 'https://api-noponto.yandev.cc' }}"
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "api_url=${API_URL}" >> "$GITHUB_OUTPUT"
@@ -65,13 +98,12 @@ jobs:
 
       - name: Compilar APK Release (Universal)
         run: |
-          # Maven Central às vezes responde 429; tenta novamente com espera crescente
-          for i in 1 2 3 4 5; do
+          for i in 1 2 3; do
             flutter build apk --release \
               --dart-define=API_BASE_URL=${{ steps.meta.outputs.api_url }} && break
-            if [ "$i" = "5" ]; then exit 1; fi
+            if [ "$i" = "3" ]; then exit 1; fi
             echo "Build falhou (tentativa $i), aguardando para repetir..."
-            sleep $((i * 45))
+            sleep 30
           done
           cp build/app/outputs/flutter-apk/app-release.apk "${{ steps.meta.outputs.apk_name }}"
 
