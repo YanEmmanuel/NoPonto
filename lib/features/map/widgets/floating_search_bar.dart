@@ -60,25 +60,30 @@ class FloatingSearchBar extends ConsumerWidget {
                           padding: const EdgeInsets.symmetric(horizontal: 18),
                           child: Row(
                             children: [
-                              Container(
-                                width: 32,
-                                height: 32,
-                                decoration: BoxDecoration(
-                                  color: selectedRoute != null
-                                      ? palette.transitBlueContainer
-                                      : palette.cardSurface,
-                                  shape: BoxShape.circle,
+                              if (selectedRoute != null)
+                                Container(
+                                  width: 32,
+                                  height: 32,
+                                  decoration: BoxDecoration(
+                                    color: palette.transitBlueContainer,
+                                    shape: BoxShape.circle,
+                                  ),
+                                  child: Icon(
+                                    Icons.directions_bus_rounded,
+                                    size: 18,
+                                    color: palette.transitBlue,
+                                  ),
+                                )
+                              else
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: Image.asset(
+                                    'assets/images/noponto_logo.png',
+                                    width: 32,
+                                    height: 32,
+                                    fit: BoxFit.cover,
+                                  ),
                                 ),
-                                child: Icon(
-                                  selectedRoute != null
-                                      ? Icons.directions_bus_rounded
-                                      : Icons.search_rounded,
-                                  size: 18,
-                                  color: selectedRoute != null
-                                      ? palette.transitBlue
-                                      : Theme.of(context).colorScheme.onSurface,
-                                ),
-                              ),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Text(

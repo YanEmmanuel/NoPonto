@@ -1,4 +1,8 @@
-# 🚌 NoPonto (App Mobile Open Source)
+<p align="center">
+  <img src="assets/images/noponto_logo.png" alt="NoPonto Logo" width="112" />
+</p>
+
+# NoPonto (App Mobile Open Source)
 
 Aplicativo mobile **open source**, sem anúncios e feito em **Flutter** para acompanhamento de ônibus em tempo real, radar de paradas próximas e planejamento de rotas multimodais (Ponto A para Ponto B) em João Pessoa (PB).
 
