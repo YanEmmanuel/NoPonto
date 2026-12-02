@@ -17,56 +17,52 @@ class AppChangelog {
 
   static const List<VersionChangelog> history = [
     VersionChangelog(
-      version: '0.4.2',
-      releaseTitle: 'Ônibus reais andando continuamente pela rua em 60fps',
+      version: '0.4.3',
+      releaseTitle: 'Mapa vetorizado, atualização direto no app e espera estilo Uber',
       features: [
-        'Movimento contínuo em tempo real para ônibus oficiais e colaborativos: os veículos agora deslizam continuamente pelas ruas entre cada atualização do GPS, sem parar e travar.',
-        'Reconciliação elástica inteligente: acelera suavemente quando chega novo sinal à frente, desacelera naturalmente ao aproximar de paradas e nunca volta para trás.',
+        'Mapa agora é vetorizado: pode dar zoom à vontade que as ruas e nomes continuam nítidos, sem ficar borrado.',
+        'Atualização agora baixa e instala direto dentro do NoPonto, sem te jogar pro site do GitHub.',
+        'Na espera pela parada, agora aparece só o ônibus mais próximo vindo com a linha azul do trajeto até você (igual ao Uber).',
+        'Visual mais limpo: todos os emojis foram trocados por ícones.',
       ],
       fixes: [
-        'Ônibus parados no terminal ou sem sinal recente permanecem corretamente estacionados sem deslizar indevidamente.',
+        'Atualização do GPS dos ônibus bem mais rápida (a cada 4s em vez de esperar 30s) e movimento liso pela rua.',
+        'Tiramos aquelas bolinhas de quantidade de paradas que ficavam poluindo o mapa no modo de navegação.',
+        'Alarme vibratório de descida e chegada agora vibra forte de verdade e pede permissão de notificação certinho no Android.',
+        'Assinatura do APK ajustada pra parar de dar erro na hora de instalar uma versão nova por cima da antiga.',
+      ],
+    ),
+    VersionChangelog(
+      version: '0.4.2',
+      releaseTitle: 'Ônibus deslizando pela rua sem travar',
+      features: [
+        'Ônibus reais agora continuam andando liso pela rua entre um sinal de GPS e outro.',
+      ],
+      fixes: [
+        'Ônibus parado no terminal não fica andando sozinho no mapa.',
       ],
     ),
     VersionChangelog(
       version: '0.4.1',
-      releaseTitle: 'Rotas muito mais rápidas, GPS ao vivo e embarque estilo Uber',
+      releaseTitle: 'Rotas melhores e sua localização ao vivo',
       features: [
-        'Acompanhamento estilo Uber na parada: veja o ônibus chegando em tempo real com barra de progresso, distância e botão para ver o veículo no mapa.',
-        'Alertas automáticos quando o ônibus está se aproximando da parada ("Prepare-se") e quando chega ("Você já embarcou? Começar embarque").',
-        'Sua localização (ponto azul no mapa) agora acompanha seu deslocamento em tempo real com indicador de direção.',
-        'Motor de rotas reconstruído: cálculo muito mais rápido, cruzando ônibus reais próximos com previsões oficiais e opção a pé para trajetos curtos.',
+        'Seu ponto azul agora se mexe em tempo real no mapa conforme você anda.',
+        'Aviso na parada quando o ônibus tá chegando e botão pra confirmar o embarque.',
+        'Rotas bem mais rápidas e sem desvios malucos, misturando ônibus ao vivo com a tabela.',
       ],
       fixes: [
-        'Eliminados desvios longos e caminhadas desnecessárias na escolha da melhor parada e linha.',
-        'Atualização em tempo real da distância restante enquanto você caminha até a parada.',
+        'Distância a pé atualiza ao vivo enquanto você vai até a parada.',
       ],
     ),
     VersionChangelog(
       version: '0.4.0',
-      releaseTitle: 'Atualizações automáticas e mais praticidade no dia a dia',
+      releaseTitle: 'Atualizações, configurações e buscas recentes',
       features: [
-        'Verificação automática de novas versões pelo GitHub com botão direto para baixar o APK atualizado.',
-        'Modal de novidades após atualizar para você acompanhar novas funções e correções.',
-        'Novo menu de Configurações e Sobre mostrando a versão atual do app e sincronização manual dos dados offline.',
-        'Buscas recentes salvas localmente para acessar suas linhas e paradas em 1 toque.',
-        'Botão "Como chegar" direto em qualquer parada e inversão rápida de origem e destino no planejador.',
-        'Favoritos integrados no "Para onde vamos?" e destaque automático para a próxima saída programada da linha.',
-        'Tema (Escuro, Claro ou Sistema) e antecedência do Alarme de Desembarque (1, 2 ou 3 paradas) salvos no aparelho.',
+        'Aviso de nova versão direto no app e tela de configurações com a versão instalada.',
+        'Buscas recentes salvas no celular, botão "Como chegar" nas paradas e inversão rápida de origem e destino.',
       ],
       fixes: [
-        'Atualização manual de horários e paradas diretamente no painel principal.',
-        'Toque em qualquer parada da linha do tempo para centralizar no mapa instantaneamente.',
-        'Melhorias gerais de estabilidade e limpeza interna do aplicativo.',
-      ],
-    ),
-    VersionChangelog(
-      version: '0.3.5',
-      releaseTitle: 'Estabilidade e modo offline aprimorado',
-      features: [
-        'Base de paradas e linhas embutida para funcionamento imediato mesmo sem internet.',
-      ],
-      fixes: [
-        'Correções de inicialização no Android, estabilidade do SQLite e ajuste de conexão com a API oficial.',
+        'Tema escolhido (escuro, claro ou sistema) e distância do alarme agora ficam salvos.',
       ],
     ),
   ];

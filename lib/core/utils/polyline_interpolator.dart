@@ -78,6 +78,29 @@ class PolylineInterpolator {
     );
   }
 
+  List<List<double>> sliceBetween(double startMeters, double endMeters) {
+    if (isEmpty) return const [];
+    final fromM = startMeters.clamp(0.0, totalLengthMeters);
+    final toM = endMeters.clamp(0.0, totalLengthMeters);
+    if (toM <= fromM + 1.0) return const [];
+
+    final startPose = sampleAtDistance(fromM);
+    final endPose = sampleAtDistance(toM);
+    final result = <List<double>>[
+      [startPose.lng, startPose.lat],
+    ];
+
+    for (var i = 0; i < _cumulativeMeters.length; i++) {
+      final d = _cumulativeMeters[i];
+      if (d > fromM && d < toM) {
+        result.add([coordinates[i][0], coordinates[i][1]]);
+      }
+    }
+
+    result.add([endPose.lng, endPose.lat]);
+    return result;
+  }
+
   static InterpolatedPose lerpLatLng({
     required double fromLat,
     required double fromLng,

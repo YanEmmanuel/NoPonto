@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/favorite_icon_helper.dart';
 import '../../../core/utils/freshness_helper.dart';
 import '../../../data/models/favorite_item.dart';
 import '../../favorites/favorite_editor_sheet.dart';
@@ -200,7 +201,8 @@ class FloatingSearchBar extends ConsumerWidget {
               child: Row(
                 children: [
                   _OrganicQuickPill(
-                    text: '🧭 Para onde vamos?',
+                    icon: Icons.explore_rounded,
+                    text: 'Para onde vamos?',
                     backgroundColor: palette.transitBlueContainer,
                     textColor: palette.transitBlue,
                     onTap: onWhereToTap,
@@ -219,7 +221,8 @@ class FloatingSearchBar extends ConsumerWidget {
                       (fav) => Padding(
                         padding: const EdgeInsets.only(right: 8),
                         child: _OrganicQuickPill(
-                          text: '${fav.emoji} ${fav.label}',
+                          icon: FavoriteIconHelper.resolveIcon(fav.emoji),
+                          text: fav.label,
                           backgroundColor: palette.pillSurface,
                           onTap: () => onFavoriteTap(fav),
                           onLongPress: () {
@@ -239,19 +242,22 @@ class FloatingSearchBar extends ConsumerWidget {
                     )
                   else ...[
                     _OrganicQuickPill(
-                      text: '🏠 Ponto de Casa',
+                      icon: Icons.home_rounded,
+                      text: 'Ponto de Casa',
                       backgroundColor: palette.pillSurface,
                       onTap: () => onStarterHintTap(''),
                     ),
                     const SizedBox(width: 8),
                     _OrganicQuickPill(
-                      text: '🎓 Parada UFPB',
+                      icon: Icons.school_rounded,
+                      text: 'Parada UFPB',
                       backgroundColor: palette.pillSurface,
                       onTap: () => onStarterHintTap('UFPB'),
                     ),
                     const SizedBox(width: 8),
                     _OrganicQuickPill(
-                      text: '💼 Trabalho',
+                      icon: Icons.work_rounded,
+                      text: 'Trabalho',
                       backgroundColor: palette.pillSurface,
                       onTap: () => onStarterHintTap('Centro'),
                     ),
@@ -280,7 +286,8 @@ class _IntegrationCountdownPill extends ConsumerWidget {
     final mins = trip.remainingIntegration(now).inMinutes;
 
     return _OrganicQuickPill(
-      text: '⏱️ Integração ${FreshnessHelper.formatDurationCompact(mins)}',
+      icon: Icons.timer_rounded,
+      text: 'Integração ${FreshnessHelper.formatDurationCompact(mins)}',
       backgroundColor: palette.liveGreenContainer,
       textColor: palette.liveGreen,
       onTap: onTap,
@@ -290,6 +297,7 @@ class _IntegrationCountdownPill extends ConsumerWidget {
 
 class _OrganicQuickPill extends StatefulWidget {
   const _OrganicQuickPill({
+    required this.icon,
     required this.text,
     required this.backgroundColor,
     required this.onTap,
@@ -297,6 +305,7 @@ class _OrganicQuickPill extends StatefulWidget {
     this.onLongPress,
   });
 
+  final IconData icon;
   final String text;
   final Color backgroundColor;
   final Color? textColor;
@@ -312,6 +321,7 @@ class _OrganicQuickPillState extends State<_OrganicQuickPill> {
 
   @override
   Widget build(BuildContext context) {
+    final fg = widget.textColor ?? Theme.of(context).colorScheme.onSurface;
     return AnimatedScale(
       scale: _pressed ? 0.94 : 1.0,
       duration: const Duration(milliseconds: 110),
@@ -327,13 +337,20 @@ class _OrganicQuickPillState extends State<_OrganicQuickPill> {
           onLongPress: widget.onLongPress,
           onHighlightChanged: (v) => setState(() => _pressed = v),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-            child: Text(
-              widget.text,
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                    fontSize: 12.5,
-                    color: widget.textColor,
-                  ),
+            padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 9),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(widget.icon, size: 15, color: fg),
+                const SizedBox(width: 6),
+                Text(
+                  widget.text,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        fontSize: 12.5,
+                        color: widget.textColor,
+                      ),
+                ),
+              ],
             ),
           ),
         ),

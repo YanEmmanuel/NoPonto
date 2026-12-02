@@ -962,17 +962,30 @@ class _RouteDetailSheetContent extends ConsumerWidget {
                         borderRadius:
                             BorderRadius.circular(AppSpacing.radiusPill),
                       ),
-                      child: Text(
-                        b.isSimulated
-                            ? '🚌 ${b.vehiclePrefix} (Simulação) passando aqui'
-                            : '🚌 ${b.vehiclePrefix} · ${b.speedKmh.round()} km/h aqui',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                          color: b.isSimulated
-                              ? palette.mutedText
-                              : palette.liveGreen,
-                        ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.directions_bus_rounded,
+                            size: 13,
+                            color: b.isSimulated
+                                ? palette.mutedText
+                                : palette.liveGreen,
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            b.isSimulated
+                                ? '${b.vehiclePrefix} (Simulação) passando aqui'
+                                : '${b.vehiclePrefix} · ${b.speedKmh.round()} km/h aqui',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: b.isSimulated
+                                  ? palette.mutedText
+                                  : palette.liveGreen,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1303,28 +1316,54 @@ class _CommunityMetaRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final badges = <String>[];
-    if (occupancy == 'empty') badges.add('🟢 Vazio');
-    if (occupancy == 'moderate') badges.add('🟡 Moderado');
-    if (occupancy == 'full') badges.add('🔴 Lotado');
-    if (acStatus == 'cold') badges.add('❄️ Ar gelando');
-    if (acStatus == 'broken') badges.add('🔥 Sem ar');
-    if (incident == 'broken_down') badges.add('🔧 Quebrou');
-    if (incident == 'skipped_stop') badges.add('⏩ Pulou parada');
+    final palette = context.npColors;
+    final badges = <(IconData, Color, String)>[];
+    if (occupancy == 'empty') {
+      badges.add((Icons.event_seat_rounded, palette.liveGreen, 'Vazio'));
+    }
+    if (occupancy == 'moderate') {
+      badges.add((Icons.group_rounded, palette.amber, 'Moderado'));
+    }
+    if (occupancy == 'full') {
+      badges.add((Icons.groups_rounded, NoPontoColors.accentCoral, 'Lotado'));
+    }
+    if (acStatus == 'cold') {
+      badges.add((Icons.ac_unit_rounded, palette.transitBlue, 'Ar gelando'));
+    }
+    if (acStatus == 'broken') {
+      badges.add(
+        (Icons.thermostat_rounded, NoPontoColors.accentCoral, 'Sem ar'),
+      );
+    }
+    if (incident == 'broken_down') {
+      badges.add((Icons.build_rounded, palette.amber, 'Quebrou'));
+    }
+    if (incident == 'skipped_stop') {
+      badges.add(
+        (Icons.fast_forward_rounded, NoPontoColors.accentCoral, 'Pulou parada'),
+      );
+    }
 
     if (badges.isEmpty) return const SizedBox.shrink();
 
     return Wrap(
-      spacing: 8,
+      spacing: 10,
       runSpacing: 4,
       children: badges
           .map(
-            (b) => Text(
-              b,
-              style: const TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w600,
-              ),
+            (b) => Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(b.$1, size: 13, color: b.$2),
+                const SizedBox(width: 4),
+                Text(
+                  b.$3,
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
             ),
           )
           .toList(),

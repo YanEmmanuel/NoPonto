@@ -1,6 +1,13 @@
+import 'dart:io';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/platform/native_android_bridge.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 import 'app_update_service.dart';
@@ -38,7 +45,24 @@ class _UpdateAvailableDialog extends StatefulWidget {
 }
 
 class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
-  bool _launching = false;
+  bool _downloading = false;
+  double? _progress;
+  int _receivedBytes = 0;
+  int _totalBytes = 0;
+  String? _downloadedFilePath;
+  String? _statusMessage;
+  CancelToken? _cancelToken;
+
+  bool get _supportsInAppInstall =>
+      !kIsWeb &&
+      defaultTargetPlatform == TargetPlatform.android &&
+      widget.release.downloadUrl.toLowerCase().endsWith('.apk');
+
+  @override
+  void dispose() {
+    _cancelToken?.cancel();
+    super.dispose();
+  }
 
   List<String> _parseReleaseHighlights(String rawBody) {
     final lines = rawBody
@@ -58,9 +82,134 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
     return lines.take(8).toList();
   }
 
-  Future<void> _downloadUpdate() async {
-    if (_launching) return;
-    setState(() => _launching = true);
+  String _formatMb(int bytes) {
+    final mb = bytes / (1024 * 1024);
+    return '${mb.toStringAsFixed(1).replaceAll('.', ',')} MB';
+  }
+
+  Future<void> _startUpdateFlow() async {
+    if (_downloading) return;
+
+    if (_downloadedFilePath != null && File(_downloadedFilePath!).existsSync()) {
+      await _triggerInstall(_downloadedFilePath!);
+      return;
+    }
+
+    if (!_supportsInAppInstall) {
+      await _openExternalFallback();
+      return;
+    }
+
+    setState(() {
+      _downloading = true;
+      _progress = 0.0;
+      _receivedBytes = 0;
+      _totalBytes = widget.release.assetSizeBytes ?? 0;
+      _statusMessage = 'Baixando atualização...';
+    });
+
+    final cancelToken = CancelToken();
+    _cancelToken = cancelToken;
+
+    try {
+      final tempDir = await getTemporaryDirectory();
+      final updatesDir = Directory(p.join(tempDir.path, 'updates'));
+      if (!updatesDir.existsSync()) {
+        await updatesDir.create(recursive: true);
+      }
+
+      final fileName =
+          widget.release.assetName ?? 'NoPonto-${widget.release.tagName}.apk';
+      final targetPath = p.join(updatesDir.path, fileName);
+      final targetFile = File(targetPath);
+      if (targetFile.existsSync()) {
+        await targetFile.delete();
+      }
+
+      final dio = Dio(
+        BaseOptions(
+          connectTimeout: const Duration(seconds: 15),
+          receiveTimeout: const Duration(minutes: 5),
+          followRedirects: true,
+        ),
+      );
+
+      await dio.download(
+        widget.release.downloadUrl,
+        targetPath,
+        cancelToken: cancelToken,
+        onReceiveProgress: (received, total) {
+          if (!mounted) return;
+          final effectiveTotal =
+              total > 0 ? total : (widget.release.assetSizeBytes ?? 0);
+          setState(() {
+            _receivedBytes = received;
+            _totalBytes = effectiveTotal;
+            _progress = effectiveTotal > 0
+                ? (received / effectiveTotal).clamp(0.0, 1.0)
+                : null;
+          });
+        },
+      );
+
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _progress = 1.0;
+        _downloadedFilePath = targetPath;
+        _statusMessage = 'Download concluído! Abrindo instalador...';
+      });
+
+      await _triggerInstall(targetPath);
+    } on DioException catch (err) {
+      if (!mounted) return;
+      if (CancelToken.isCancel(err)) {
+        setState(() {
+          _downloading = false;
+          _progress = null;
+          _statusMessage = null;
+        });
+        return;
+      }
+      setState(() {
+        _downloading = false;
+        _progress = null;
+        _statusMessage = 'Falha ao baixar direto no app. Tente novamente.';
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _downloading = false;
+        _progress = null;
+        _statusMessage = 'Erro ao baixar a atualização.';
+      });
+    }
+  }
+
+  Future<void> _triggerInstall(String filePath) async {
+    final result = await NativeAndroidBridge.installApk(filePath);
+    if (!mounted) return;
+
+    if (result == ApkInstallResult.started) {
+      Navigator.of(context).pop();
+      return;
+    }
+
+    if (result == ApkInstallResult.needsPermission) {
+      setState(() {
+        _statusMessage =
+            'Ative "Permitir desta fonte" nas configurações e volte para tocar em Instalar agora.';
+      });
+      return;
+    }
+
+    setState(() {
+      _statusMessage = 'Não foi possível abrir o instalador nativo.';
+    });
+  }
+
+  Future<void> _openExternalFallback() async {
+    setState(() => _downloading = true);
     try {
       final primaryUri = Uri.parse(widget.release.downloadUrl);
       var launched = await launchUrl(
@@ -68,39 +217,26 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
         mode: LaunchMode.externalApplication,
       );
       if (!launched && widget.release.downloadUrl != widget.release.htmlUrl) {
-        final fallbackUri = Uri.parse(widget.release.htmlUrl);
         launched = await launchUrl(
-          fallbackUri,
+          Uri.parse(widget.release.htmlUrl),
           mode: LaunchMode.externalApplication,
         );
       }
       if (!mounted) return;
       if (launched) {
         Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Download iniciado! Quando concluir, toque no arquivo para instalar.',
-            ),
-            duration: Duration(seconds: 4),
-          ),
-        );
       } else {
-        setState(() => _launching = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Não foi possível abrir o link da atualização.'),
-          ),
-        );
+        setState(() {
+          _downloading = false;
+          _statusMessage = 'Não foi possível abrir o link da atualização.';
+        });
       }
     } catch (_) {
       if (!mounted) return;
-      setState(() => _launching = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Erro ao iniciar o download da nova versão.'),
-        ),
-      );
+      setState(() {
+        _downloading = false;
+        _statusMessage = 'Erro ao iniciar o download.';
+      });
     }
   }
 
@@ -110,6 +246,9 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
     final highlights = _parseReleaseHighlights(widget.release.body);
     final sizeText = widget.release.formattedAssetSize;
     final maxHeight = MediaQuery.of(context).size.height * 0.8;
+    final percentText = _progress != null
+        ? '${(_progress! * 100).round()}%'
+        : '';
 
     return Dialog(
       backgroundColor: np.sheetSurface,
@@ -154,7 +293,7 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Uma atualização do NoPonto já está pronta.',
+                          'Atualize direto por aqui, sem abrir o navegador.',
                           style: TextStyle(
                             fontSize: 12.5,
                             color: np.mutedText,
@@ -255,7 +394,7 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
               if (highlights.isNotEmpty) ...[
                 const SizedBox(height: 16),
                 Text(
-                  'O QUE HÁ DE NOVO',
+                  'O QUE MUDOU',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
@@ -314,6 +453,56 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
                   ),
                 ),
               ],
+              if (_downloading || _statusMessage != null) ...[
+                const SizedBox(height: 14),
+                if (_downloading) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _totalBytes > 0
+                              ? 'Baixando · ${_formatMb(_receivedBytes)} de ${_formatMb(_totalBytes)}'
+                              : 'Baixando atualização...',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: np.mutedText,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                      if (percentText.isNotEmpty)
+                        Text(
+                          percentText,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w800,
+                            color: np.liveGreen,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+                    child: LinearProgressIndicator(
+                      value: _progress,
+                      minHeight: 7,
+                      backgroundColor: np.cardSurfaceElevated,
+                      valueColor: AlwaysStoppedAnimation<Color>(np.liveGreen),
+                    ),
+                  ),
+                ] else if (_statusMessage != null)
+                  Text(
+                    _statusMessage!,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: np.amber,
+                    ),
+                  ),
+              ],
               const SizedBox(height: 18),
               SizedBox(
                 width: double.infinity,
@@ -323,8 +512,8 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
                     foregroundColor: const Color(0xFF051B10),
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
-                  onPressed: _launching ? null : _downloadUpdate,
-                  icon: _launching
+                  onPressed: _downloading ? null : _startUpdateFlow,
+                  icon: _downloading
                       ? const SizedBox(
                           width: 18,
                           height: 18,
@@ -333,9 +522,18 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
                             color: Color(0xFF051B10),
                           ),
                         )
-                      : const Icon(Icons.download_rounded, size: 20),
+                      : Icon(
+                          _downloadedFilePath != null
+                              ? Icons.install_mobile_rounded
+                              : Icons.download_rounded,
+                          size: 20,
+                        ),
                   label: Text(
-                    _launching ? 'Abrindo download...' : 'Baixar nova versão',
+                    _downloading
+                        ? 'Baixando...'
+                        : _downloadedFilePath != null
+                            ? 'Instalar agora'
+                            : 'Baixar nova versão',
                     style: const TextStyle(fontWeight: FontWeight.w800),
                   ),
                 ),
@@ -345,30 +543,44 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
                 alignment: WrapAlignment.spaceEvenly,
                 spacing: 8,
                 children: [
-                  TextButton(
-                    onPressed: () {
-                      widget.onSkipVersion();
-                      Navigator.of(context).pop();
-                    },
-                    child: Text(
-                      'Ignorar versão',
-                      style: TextStyle(
-                        color: np.mutedText,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
+                  if (_downloading)
+                    TextButton(
+                      onPressed: () => _cancelToken?.cancel(),
+                      child: Text(
+                        'Cancelar download',
+                        style: TextStyle(
+                          color: np.mutedText,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    )
+                  else ...[
+                    TextButton(
+                      onPressed: () {
+                        widget.onSkipVersion();
+                        Navigator.of(context).pop();
+                      },
+                      child: Text(
+                        'Ignorar versão',
+                        style: TextStyle(
+                          color: np.mutedText,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                  ),
-                  TextButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    child: const Text(
-                      'Depois',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
+                    TextButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text(
+                        'Depois',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ],

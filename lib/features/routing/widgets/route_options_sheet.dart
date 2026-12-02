@@ -257,16 +257,16 @@ class _ItineraryCard extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  String _categoryLabel(String cat) {
+  (IconData, String) _categoryInfo(String cat) {
     switch (cat) {
       case 'FASTEST':
-        return '⚡ Mais Rápido';
+        return (Icons.bolt_rounded, 'Mais Rápido');
       case 'LEAST_WALKING':
-        return '🚶 Menos Caminhada';
+        return (Icons.directions_walk_rounded, 'Menos Caminhada');
       case 'MOST_RELIABLE':
-        return '📡 Mais Confiável';
+        return (Icons.sensors_rounded, 'Mais Confiável');
       default:
-        return cat;
+        return (Icons.route_rounded, cat);
     }
   }
 
@@ -301,8 +301,14 @@ class _ItineraryCard extends StatelessWidget {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      ...itinerary.categories.map(
-                        (cat) => Container(
+                      ...itinerary.categories.map((cat) {
+                        final (iconData, labelText) = _categoryInfo(cat);
+                        final fgColor = cat == 'FASTEST'
+                            ? np.transitBlue
+                            : cat == 'MOST_RELIABLE'
+                                ? np.liveGreen
+                                : np.amber;
+                        return Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 9,
                             vertical: 4,
@@ -316,20 +322,23 @@ class _ItineraryCard extends StatelessWidget {
                             borderRadius:
                                 BorderRadius.circular(AppSpacing.radiusPill),
                           ),
-                          child: Text(
-                            _categoryLabel(cat),
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              color: cat == 'FASTEST'
-                                  ? np.transitBlue
-                                  : cat == 'MOST_RELIABLE'
-                                      ? np.liveGreen
-                                      : np.amber,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(iconData, size: 12.5, color: fgColor),
+                              const SizedBox(width: 4),
+                              Text(
+                                labelText,
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: fgColor,
+                                ),
+                              ),
+                            ],
                           ),
-                        ),
-                      ),
+                        );
+                      }),
                       if (itinerary.isLiveGps)
                         Container(
                           padding: const EdgeInsets.symmetric(
@@ -423,10 +432,22 @@ class _ItineraryCard extends StatelessWidget {
             Wrap(
               spacing: 8,
               runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text(
-                  '🚶 ${itinerary.walkingMeters}m a pé',
-                  style: TextStyle(fontSize: 11.5, color: np.mutedText),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.directions_walk_rounded,
+                      size: 13.5,
+                      color: np.mutedText,
+                    ),
+                    const SizedBox(width: 3),
+                    Text(
+                      '${itinerary.walkingMeters}m a pé',
+                      style: TextStyle(fontSize: 11.5, color: np.mutedText),
+                    ),
+                  ],
                 ),
                 if (itinerary.transitLegs.isEmpty)
                   Text(
@@ -443,13 +464,24 @@ class _ItineraryCard extends StatelessWidget {
                       color: np.liveGreenContainer,
                       borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
                     ),
-                    child: Text(
-                      '💸 Integração Gratuita · ${itinerary.integrationCardName}',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w800,
-                        color: np.liveGreen,
-                      ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.confirmation_number_rounded,
+                          size: 12,
+                          color: np.liveGreen,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          'Integração Gratuita · ${itinerary.integrationCardName}',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                            color: np.liveGreen,
+                          ),
+                        ),
+                      ],
                     ),
                   )
                 else if (itinerary.totalFareType == 'SINGLE')
@@ -567,13 +599,24 @@ class _LegChip extends StatelessWidget {
           color: np.sheetSurface,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: Text(
-          '🚶 ${FreshnessHelper.formatDurationCompact(leg.durationMinutes)}',
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w700,
-            color: np.mutedText,
-          ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.directions_walk_rounded,
+              size: 13,
+              color: np.mutedText,
+            ),
+            const SizedBox(width: 3),
+            Text(
+              FreshnessHelper.formatDurationCompact(leg.durationMinutes),
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                color: np.mutedText,
+              ),
+            ),
+          ],
         ),
       );
     }
@@ -584,14 +627,25 @@ class _LegChip extends StatelessWidget {
         color: np.transitBlue,
         borderRadius: BorderRadius.circular(10),
       ),
-      child: Text(
-        '🚌 ${leg.shortNumber}',
-        style: const TextStyle(
-          fontSize: 12,
-          fontWeight: FontWeight.w800,
-          color: Colors.white,
-          fontFeatures: [FontFeature.tabularFigures()],
-        ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.directions_bus_rounded,
+            size: 13,
+            color: Colors.white,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            leg.shortNumber ?? '',
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -368,18 +368,31 @@ class TripCopilotOverlay extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
-                          Text(
-                            '⏱️ ${_formatCountdown(remainingInteg)}',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w800,
-                              color: remainingInteg.inMinutes <= 15
-                                  ? np.amber
-                                  : np.transitBlue,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
-                            ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.timer_rounded,
+                                size: 12.5,
+                                color: remainingInteg.inMinutes <= 15
+                                    ? np.amber
+                                    : np.transitBlue,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                _formatCountdown(remainingInteg),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: remainingInteg.inMinutes <= 15
+                                      ? np.amber
+                                      : np.transitBlue,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
                           ),
                           Text(
                             trip.integrationCardName,

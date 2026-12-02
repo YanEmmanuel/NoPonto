@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:noponto/app.dart';
 import 'package:noponto/core/utils/fast_stop_clusterer.dart';
+import 'package:noponto/core/utils/favorite_icon_helper.dart';
 import 'package:noponto/core/utils/freshness_helper.dart';
 import 'package:noponto/core/utils/live_vehicle_motion_engine.dart';
 import 'package:noponto/core/utils/polyline_interpolator.dart';
@@ -81,6 +82,32 @@ void main() {
       expect(mid.lat, closeTo(-7.115555, 0.0001));
       expect(mid.lng, closeTo(-34.88050, 0.0001));
       expect(mid.bearing, inInclusiveRange(0, 360));
+    });
+
+    test('slices a sub-polyline cleanly between two distances', () {
+      final interpolator = PolylineInterpolator([
+        [-34.8819, -7.1195],
+        [-34.8719, -7.1195],
+        [-34.8619, -7.1195],
+      ]);
+
+      final slice = interpolator.sliceBetween(300, 1400);
+      expect(slice.length, greaterThanOrEqualTo(3));
+      expect(slice.first[0], greaterThan(-34.8819));
+      expect(slice.last[0], lessThan(-34.8619));
+
+      final empty = interpolator.sliceBetween(1400, 300);
+      expect(empty, isEmpty);
+    });
+  });
+
+  group('FavoriteIconHelper', () {
+    test('maps icon keys and legacy emojis to Material icons', () {
+      expect(FavoriteIconHelper.resolveIcon('home'), Icons.home_rounded);
+      expect(FavoriteIconHelper.resolveIcon('bus'), Icons.directions_bus_rounded);
+      expect(FavoriteIconHelper.resolveIcon('\u{1F3E0}'), Icons.home_rounded);
+      expect(FavoriteIconHelper.resolveIcon('\u{1F68C}'), Icons.directions_bus_rounded);
+      expect(FavoriteIconHelper.resolveIcon('unknown'), Icons.place_rounded);
     });
   });
 
@@ -187,8 +214,8 @@ void main() {
     });
 
     test('resolves bundled changelog entry for current version', () {
-      final entry = AppChangelog.forVersion('v0.4.2+11');
-      expect(entry.version, '0.4.2');
+      final entry = AppChangelog.forVersion('v0.4.3+12');
+      expect(entry.version, '0.4.3');
       expect(entry.features, isNotEmpty);
       expect(entry.fixes, isNotEmpty);
     });
@@ -633,7 +660,7 @@ void main() {
           kind: FavoriteKind.stop,
           refCode: 'PARADA#1582',
           label: 'Ponto de Casa',
-          emoji: '🏠',
+          emoji: 'home',
           sortOrder: 0,
         ),
       );
@@ -642,7 +669,7 @@ void main() {
           kind: FavoriteKind.route,
           refCode: 'SAO0120',
           label: 'Linha 120',
-          emoji: '🚌',
+          emoji: 'bus',
           sortOrder: 1,
         ),
       );
@@ -727,7 +754,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
 
       expect(tester.takeException(), isNull);
-      expect(find.text('🧭 Para onde vamos?'), findsOneWidget);
+      expect(find.text('Para onde vamos?'), findsOneWidget);
 
       await tester.tap(find.byTooltip('Configurações e sobre'));
       await tester.pump();
@@ -740,12 +767,12 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
 
-      await tester.tap(find.text('🧭 Para onde vamos?'));
+      await tester.tap(find.text('Para onde vamos?').first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
 
       expect(tester.takeException(), isNull);
-      expect(find.text('Para onde vamos?'), findsOneWidget);
+      expect(find.text('Para onde vamos?'), findsWidgets);
     });
 
     testWidgets('shows changelog modal after upgrade and update modal for newer GitHub release',

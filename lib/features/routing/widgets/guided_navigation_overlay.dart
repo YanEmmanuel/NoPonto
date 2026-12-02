@@ -418,12 +418,8 @@ class _WaitingAtStopCard extends ConsumerWidget {
         final distLabel = approach.remainingMeters != null
             ? formatDistance(approach.remainingMeters!)
             : '';
-        final stopsLabel =
-            approach.stopsAway != null && approach.stopsAway! > 0
-                ? ' · ~${approach.stopsAway} parada(s)'
-                : '';
         statusSubtitle =
-            'Linha ${leg.shortNumber}${vehicle != null ? ' (Carro ${vehicle.vehiclePrefix})' : ''} · $distLabel$stopsLabel até $stopName.';
+            'Linha ${leg.shortNumber}${vehicle != null ? ' (Carro ${vehicle.vehiclePrefix})' : ''}${distLabel.isNotEmpty ? ' · $distLabel' : ''} até $stopName.';
       case BusApproachStage.searching:
         accentColor = np.transitBlue;
         accentContainer = np.transitBlueContainer;

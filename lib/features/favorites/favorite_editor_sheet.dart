@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
+import '../../core/utils/favorite_icon_helper.dart';
 import '../../data/models/favorite_item.dart';
 import 'favorites_provider.dart';
 
@@ -24,10 +25,8 @@ class FavoriteEditorSheet extends ConsumerStatefulWidget {
 }
 
 class _FavoriteEditorSheetState extends ConsumerState<FavoriteEditorSheet> {
-  static const _emojis = ['🏠', '🎓', '💼', '🚌', '⭐', '📍', '🏖️', '🏥'];
-
   late final TextEditingController _labelController;
-  String _selectedEmoji = '🏠';
+  String _selectedIconKey = 'home';
   bool _alreadySaved = false;
 
   @override
@@ -39,11 +38,11 @@ class _FavoriteEditorSheetState extends ConsumerState<FavoriteEditorSheet> {
     if (existing.isNotEmpty) {
       final item = existing.first;
       _labelController = TextEditingController(text: item.label);
-      _selectedEmoji = item.emoji;
+      _selectedIconKey = FavoriteIconHelper.normalizeKey(item.emoji);
       _alreadySaved = true;
     } else {
       _labelController = TextEditingController(text: widget.defaultLabel);
-      _selectedEmoji = widget.kind == FavoriteKind.route ? '🚌' : '🏠';
+      _selectedIconKey = widget.kind == FavoriteKind.route ? 'bus' : 'home';
     }
   }
 
@@ -112,10 +111,14 @@ class _FavoriteEditorSheetState extends ConsumerState<FavoriteEditorSheet> {
                 Wrap(
                   spacing: 8,
                   runSpacing: 8,
-                  children: _emojis.map((emoji) {
-                    final selected = emoji == _selectedEmoji;
+                  children: FavoriteIconHelper.options.map((opt) {
+                    final selected = opt.key == _selectedIconKey;
                     return ChoiceChip(
-                      label: Text(emoji, style: const TextStyle(fontSize: 18)),
+                      label: Icon(
+                        opt.icon,
+                        size: 20,
+                        color: selected ? np.liveGreen : cs.onSurface,
+                      ),
                       selected: selected,
                       showCheckmark: false,
                       selectedColor: np.liveGreenContainer,
@@ -125,7 +128,8 @@ class _FavoriteEditorSheetState extends ConsumerState<FavoriteEditorSheet> {
                         borderRadius:
                             BorderRadius.circular(AppSpacing.radiusChip),
                       ),
-                      onSelected: (_) => setState(() => _selectedEmoji = emoji),
+                      onSelected: (_) =>
+                          setState(() => _selectedIconKey = opt.key),
                     );
                   }).toList(),
                 ),
@@ -134,7 +138,7 @@ class _FavoriteEditorSheetState extends ConsumerState<FavoriteEditorSheet> {
                   controller: _labelController,
                   decoration: InputDecoration(
                     labelText:
-                        'Nome da pílula (ex: Ponto de Casa, Parada UFPB)',
+                        'Nome do atalho (ex: Ponto de Casa, Parada UFPB)',
                     filled: true,
                     fillColor: np.cardSurface,
                     border: OutlineInputBorder(
@@ -167,7 +171,7 @@ class _FavoriteEditorSheetState extends ConsumerState<FavoriteEditorSheet> {
                               kind: widget.kind,
                               refCode: widget.refCode,
                               label: label,
-                              emoji: _selectedEmoji,
+                              emoji: _selectedIconKey,
                             );
                         if (context.mounted) Navigator.of(context).pop();
                       },

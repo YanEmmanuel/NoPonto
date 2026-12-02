@@ -1,7 +1,7 @@
 name: noponto
 description: NoPonto - Open-source urban mobility and real-time bus tracking app.
 publish_to: "none"
-version: 0.4.2+11
+version: 0.4.3+12
 
 environment:
   sdk: ">=3.5.0 <4.0.0"
@@ -27,6 +27,7 @@ dependencies:
   shared_preferences: ^2.3.3
   package_info_plus: ^8.1.2
   url_launcher: ^6.3.1
+  vector_map_tiles: ^8.0.0
 
 dev_dependencies:
   flutter_test:

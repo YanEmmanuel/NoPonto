@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../core/utils/favorite_icon_helper.dart';
 import '../../../data/models/favorite_item.dart';
 import '../../../data/models/planned_route.dart';
 import '../../favorites/favorites_provider.dart';
@@ -533,7 +534,12 @@ class _WhereToSheetState extends ConsumerState<WhereToSheet> {
                               (fav) => ActionChip(
                                 backgroundColor: np.cardSurface,
                                 side: BorderSide.none,
-                                label: Text('${fav.emoji} ${fav.label}'),
+                                avatar: Icon(
+                                  FavoriteIconHelper.resolveIcon(fav.emoji),
+                                  size: 16,
+                                  color: np.transitBlue,
+                                ),
+                                label: Text(fav.label),
                                 onPressed: () => _selectFavoriteStop(fav),
                               ),
                             )

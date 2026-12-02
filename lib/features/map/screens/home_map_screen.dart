@@ -8,6 +8,7 @@ import 'package:flutter_map/flutter_map.dart' as fm;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart' as ll;
+import 'package:vector_map_tiles/vector_map_tiles.dart' as vmt;
 
 import '../../../core/config/app_config.dart';
 import '../../../core/theme/app_theme.dart';
@@ -16,6 +17,7 @@ import '../../../core/utils/fast_stop_clusterer.dart';
 import '../../../core/utils/freshness_helper.dart';
 import '../../../core/utils/live_vehicle_motion_engine.dart';
 import '../../../core/utils/polyline_interpolator.dart';
+import '../../../core/utils/vector_map_style_provider.dart';
 import '../../../data/models/favorite_item.dart';
 import '../../../data/models/live_vehicle.dart';
 import '../../../data/models/transit_route.dart';
@@ -128,6 +130,7 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _initLocation();
+        ref.read(alightingAlarmServiceProvider).requestNotificationPermission();
         ref.read(appUpdateProvider.notifier).initialize();
       }
     });
@@ -485,9 +488,16 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     MapUiState mapState,
     RoutingUiState routingState,
     bool isDark,
+    vmt.Style? vectorStyle,
   ) {
     final palette = context.npColors;
     final plannedItinerary = routingState.selectedItinerary;
+    final isWaitingForBus = routingState.isWaitingAtStop;
+    final hideStopClusters = routingState.isNavigating || routingState.hasPlan;
+    final waitingVehiclePrefix =
+        isWaitingForBus ? routingState.approachingBus.vehicle?.vehiclePrefix : null;
+    final waitingBoardStop =
+        isWaitingForBus ? routingState.activeGuidedLeg?.boardStop : null;
     final routePoints = plannedItinerary == null
         ? (mapState.selectedRoute?.polylineCoordinates
                 .map((c) => ll.LatLng(c[1], c[0]))
@@ -540,7 +550,7 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
                 width: 34,
                 height: 34,
                 child: _RoutePinBadge(
-                  label: leg.shortNumber ?? '🚌',
+                  label: leg.shortNumber ?? 'BUS',
                   color: color,
                 ),
               ),
@@ -568,26 +578,64 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
       if (routingState.isWaitingAtStop &&
           routingState.activeGuidedLeg?.boardStop != null) {
         final waitStop = routingState.activeGuidedLeg!.boardStop!;
+        final approachEta = routingState.approachingBus.etaSeconds;
+        final etaBadgeText = approachEta != null
+            ? FreshnessHelper.formatEtaMinutes(approachEta)
+            : null;
         plannedMarkers.add(
           fm.Marker(
             point: ll.LatLng(waitStop.lat, waitStop.lng),
-            width: 54,
-            height: 54,
-            child: Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: NoPontoColors.accentGreen.withValues(alpha: 0.22),
-                border: Border.all(
-                  color: NoPontoColors.accentGreen,
-                  width: 2.5,
+            width: 110,
+            height: 76,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (etaBadgeText != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: NoPontoColors.accentBlue,
+                      borderRadius:
+                          BorderRadius.circular(AppSpacing.radiusPill),
+                      boxShadow: const [
+                        BoxShadow(color: Color(0x55000000), blurRadius: 8),
+                      ],
+                    ),
+                    child: Text(
+                      etaBadgeText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 4),
+                Container(
+                  width: 44,
+                  height: 44,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: NoPontoColors.accentBlue.withValues(alpha: 0.22),
+                    border: Border.all(
+                      color: NoPontoColors.accentBlue,
+                      width: 2.5,
+                    ),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.hail_rounded,
+                    size: 20,
+                    color: NoPontoColors.accentBlue,
+                  ),
                 ),
-              ),
-              alignment: Alignment.center,
-              child: const Icon(
-                Icons.hail_rounded,
-                size: 22,
-                color: NoPontoColors.accentGreen,
-              ),
+              ],
             ),
           ),
         );
@@ -666,26 +714,39 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
         },
       ),
       children: [
-        RepaintBoundary(
-          child: ColorFiltered(
-            colorFilter: ColorFilter.matrix(
-              isDark ? _uberDarkColorMatrix : _uberLightColorMatrix,
+        if (vectorStyle != null)
+          RepaintBoundary(
+            child: vmt.VectorTileLayer(
+              key: ValueKey('noponto-vector-$isDark'),
+              tileProviders: vectorStyle.providers,
+              theme: vectorStyle.theme,
+              sprites: vectorStyle.sprites,
+              layerMode: vmt.VectorTileLayerMode.vector,
+              maximumTileSubstitutionDifference: 3,
+              fileCacheMaximumSizeInBytes: 60 * 1024 * 1024,
             ),
-            child: fm.TileLayer(
-              urlTemplate: AppConfig.desktopColorfulTileUrl,
-              tileProvider: _cachedTileProvider,
-              maxNativeZoom: 18,
-              keepBuffer: 2,
-              panBuffer: 1,
-              tileDisplay: const fm.TileDisplay.instantaneous(),
+          )
+        else
+          RepaintBoundary(
+            child: ColorFiltered(
+              colorFilter: ColorFilter.matrix(
+                isDark ? _uberDarkColorMatrix : _uberLightColorMatrix,
+              ),
+              child: fm.TileLayer(
+                urlTemplate: AppConfig.desktopColorfulTileUrl,
+                tileProvider: _cachedTileProvider,
+                maxNativeZoom: 18,
+                keepBuffer: 2,
+                panBuffer: 1,
+                tileDisplay: const fm.TileDisplay.instantaneous(),
+              ),
             ),
           ),
-        ),
-        if (plannedPolylines.isNotEmpty)
+        if (!isWaitingForBus && plannedPolylines.isNotEmpty)
           RepaintBoundary(
             child: fm.PolylineLayer(polylines: plannedPolylines),
           )
-        else if (routePoints.length >= 2)
+        else if (!isWaitingForBus && routePoints.length >= 2)
           RepaintBoundary(
             child: fm.PolylineLayer(
               polylines: [
@@ -702,108 +763,159 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
               ],
             ),
           ),
+        if (isWaitingForBus && waitingBoardStop != null)
+          RepaintBoundary(
+            child: ValueListenableBuilder<Map<String, InterpolatedPose>>(
+              valueListenable: _posesNotifier,
+              builder: (_, poses, __) {
+                final busPose = waitingVehiclePrefix != null
+                    ? poses[waitingVehiclePrefix]
+                    : null;
+                if (busPose == null) {
+                  return const SizedBox.shrink();
+                }
+
+                List<ll.LatLng> approachPoints = const [];
+                final interpolator = _polylineInterpolator;
+                if (interpolator != null &&
+                    !interpolator.isEmpty &&
+                    waitingBoardStop.distanceMeters > busPose.distMeters + 15) {
+                  approachPoints = interpolator
+                      .sliceBetween(
+                        busPose.distMeters,
+                        waitingBoardStop.distanceMeters,
+                      )
+                      .map((c) => ll.LatLng(c[1], c[0]))
+                      .toList();
+                }
+
+                if (approachPoints.length < 2) {
+                  approachPoints = [
+                    ll.LatLng(busPose.lat, busPose.lng),
+                    ll.LatLng(waitingBoardStop.lat, waitingBoardStop.lng),
+                  ];
+                }
+
+                return fm.PolylineLayer(
+                  polylines: [
+                    fm.Polyline(
+                      points: approachPoints,
+                      strokeWidth: 11.0,
+                      color: NoPontoColors.accentBlue.withValues(alpha: 0.28),
+                    ),
+                    fm.Polyline(
+                      points: approachPoints,
+                      strokeWidth: 5.5,
+                      color: NoPontoColors.accentBlue,
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
         if (plannedMarkers.isNotEmpty)
           RepaintBoundary(
             child: fm.MarkerLayer(markers: plannedMarkers),
           ),
-        RepaintBoundary(
-          child: ValueListenableBuilder<double>(
-            valueListenable: _clusterZoomNotifier,
-            builder: (_, zoom, __) {
-              final clusters = FastStopClusterer.cluster(
-                stops: mapState.mapStops,
-                zoom: zoom,
-              );
-              return fm.MarkerLayer(
-                markers: [
-                  ...clusters.map((item) {
-                    if (item.isCluster) {
+        if (!hideStopClusters)
+          RepaintBoundary(
+            child: ValueListenableBuilder<double>(
+              valueListenable: _clusterZoomNotifier,
+              builder: (_, zoom, __) {
+                final clusters = FastStopClusterer.cluster(
+                  stops: mapState.mapStops,
+                  zoom: zoom,
+                );
+                return fm.MarkerLayer(
+                  markers: [
+                    ...clusters.map((item) {
+                      if (item.isCluster) {
+                        return fm.Marker(
+                          point: ll.LatLng(item.lat, item.lng),
+                          width: 36,
+                          height: 36,
+                          child: GestureDetector(
+                            onTap: () {
+                              _followingVehiclePrefix = null;
+                              _userTookCameraControl = true;
+                              _moveCamera(
+                                item.lat,
+                                item.lng,
+                                zoom: (zoom + 1.5).clamp(12.0, 17.0),
+                                preserveCloserZoom: false,
+                              );
+                            },
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: palette.cardSurfaceElevated,
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: palette.liveGreen,
+                                  width: 2,
+                                ),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x44000000),
+                                    blurRadius: 6,
+                                  ),
+                                ],
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                '${item.stops.length}',
+                                style: TextStyle(
+                                  color: Theme.of(context).colorScheme.onSurface,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+
+                      final stop = item.singleStop;
+                      final selected = mapState.activeStop?.code == stop.code;
                       return fm.Marker(
-                        point: ll.LatLng(item.lat, item.lng),
-                        width: 36,
-                        height: 36,
+                        point: ll.LatLng(stop.lat, stop.lng),
+                        width: selected ? 26 : 18,
+                        height: selected ? 26 : 18,
                         child: GestureDetector(
-                          onTap: () {
-                            _followingVehiclePrefix = null;
-                            _userTookCameraControl = true;
-                            _moveCamera(
-                              item.lat,
-                              item.lng,
-                              zoom: (zoom + 1.5).clamp(12.0, 17.0),
-                              preserveCloserZoom: false,
-                            );
-                          },
-                          child: Container(
+                          onTap: () => ref
+                              .read(mapStateProvider.notifier)
+                              .selectStop(stop),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
                             decoration: BoxDecoration(
-                              color: palette.cardSurfaceElevated,
+                              color: selected
+                                  ? palette.liveGreen
+                                  : palette.pillSurface,
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: palette.liveGreen,
-                                width: 2,
+                                color: selected
+                                    ? Colors.white
+                                    : palette.transitBlue,
+                                width: selected ? 2.8 : 2.2,
                               ),
                               boxShadow: const [
                                 BoxShadow(
-                                  color: Color(0x44000000),
-                                  blurRadius: 6,
+                                  color: Color(0x40000000),
+                                  blurRadius: 4,
                                 ),
                               ],
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              '${item.stops.length}',
-                              style: TextStyle(
-                                color: Theme.of(context).colorScheme.onSurface,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w800,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                              ),
                             ),
                           ),
                         ),
                       );
-                    }
-
-                    final stop = item.singleStop;
-                    final selected = mapState.activeStop?.code == stop.code;
-                    return fm.Marker(
-                      point: ll.LatLng(stop.lat, stop.lng),
-                      width: selected ? 26 : 18,
-                      height: selected ? 26 : 18,
-                      child: GestureDetector(
-                        onTap: () => ref
-                            .read(mapStateProvider.notifier)
-                            .selectStop(stop),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 180),
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? palette.liveGreen
-                                : palette.pillSurface,
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: selected
-                                  ? Colors.white
-                                  : palette.transitBlue,
-                              width: selected ? 2.8 : 2.2,
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x40000000),
-                                blurRadius: 4,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    );
-                  }),
-                ],
-              );
-            },
+                    }),
+                  ],
+                );
+              },
+            ),
           ),
-        ),
         RepaintBoundary(
           child: ValueListenableBuilder<_UserLocationPose>(
             valueListenable: _userLocationNotifier,
@@ -831,9 +943,16 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
             valueListenable: _posesNotifier,
             builder: (_, poses, __) {
               if (poses.isEmpty) return const SizedBox.shrink();
+              final entries = isWaitingForBus
+                  ? (waitingVehiclePrefix != null &&
+                          poses.containsKey(waitingVehiclePrefix)
+                      ? [MapEntry(waitingVehiclePrefix, poses[waitingVehiclePrefix]!)]
+                      : const <MapEntry<String, InterpolatedPose>>[])
+                  : poses.entries.toList();
+              if (entries.isEmpty) return const SizedBox.shrink();
               final now = DateTime.now();
               return fm.MarkerLayer(
-                markers: poses.entries.map((entry) {
+                markers: entries.map((entry) {
                   final track = _motionEngine.trackFor(entry.key);
                   final source = track?.source ?? 'official';
                   final freshness = FreshnessHelper.resolveLevel(
@@ -878,6 +997,7 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     final routingState = ref.watch(routingProvider);
     final activeTrip = ref.watch(tripControllerProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final vectorStyle = ref.watch(vectorMapStyleProvider(isDark)).valueOrNull;
     final palette = context.npColors;
 
     ref.listen<AppUpdateState>(appUpdateProvider, (previous, next) {
@@ -921,7 +1041,7 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
 
           return Stack(
             children: [
-              _buildMapWidget(mapState, routingState, isDark),
+              _buildMapWidget(mapState, routingState, isDark, vectorStyle),
               if (routingState.pickingTarget != null) ...[
                 IgnorePointer(
                   child: Center(

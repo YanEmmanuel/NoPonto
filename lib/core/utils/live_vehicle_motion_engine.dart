@@ -76,7 +76,7 @@ class LiveVehicleMotionEngine {
     final activePrefixes = vehicles.map((v) => v.vehiclePrefix).toSet();
     _tracks.removeWhere((key, _) => !activePrefixes.contains(key));
 
-    final clampedDuration = pollingIntervalMs.clamp(2500, 12000);
+    final clampedDuration = pollingIntervalMs.clamp(1500, 6000);
 
     for (final v in vehicles) {
       final existing = _tracks[v.vehiclePrefix];
