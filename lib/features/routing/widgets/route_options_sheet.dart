@@ -214,7 +214,9 @@ class RouteOptionsSheet extends ConsumerWidget {
                       ),
                       icon: const Icon(Icons.navigation_rounded, size: 20),
                       label: Text(
-                        'Iniciar Viagem · Chegada às ${DateFormat('HH:mm').format(routing.selectedItinerary!.estimatedArrivalTime.toLocal())}',
+                        routing.selectedItinerary!.transitLegs.isEmpty
+                            ? 'Iniciar caminhada · Chegada às ${DateFormat('HH:mm').format(routing.selectedItinerary!.estimatedArrivalTime.toLocal())}'
+                            : 'Iniciar Viagem · Chegada às ${DateFormat('HH:mm').format(routing.selectedItinerary!.estimatedArrivalTime.toLocal())}',
                         style: const TextStyle(fontWeight: FontWeight.w800),
                       ),
                       onPressed: () => ref
@@ -426,7 +428,12 @@ class _ItineraryCard extends StatelessWidget {
                   '🚶 ${itinerary.walkingMeters}m a pé',
                   style: TextStyle(fontSize: 11.5, color: np.mutedText),
                 ),
-                if (itinerary.hasFreeIntegration)
+                if (itinerary.transitLegs.isEmpty)
+                  Text(
+                    '· Trajeto a pé (sem tarifa)',
+                    style: TextStyle(fontSize: 11.5, color: np.liveGreen),
+                  )
+                else if (itinerary.hasFreeIntegration)
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,

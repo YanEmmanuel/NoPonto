@@ -17,6 +17,20 @@ class AppChangelog {
 
   static const List<VersionChangelog> history = [
     VersionChangelog(
+      version: '0.4.1',
+      releaseTitle: 'Rotas muito mais rápidas, GPS ao vivo e embarque estilo Uber',
+      features: [
+        'Acompanhamento estilo Uber na parada: veja o ônibus chegando em tempo real com barra de progresso, distância e botão para ver o veículo no mapa.',
+        'Alertas automáticos quando o ônibus está se aproximando da parada ("Prepare-se") e quando chega ("Você já embarcou? Começar embarque").',
+        'Sua localização (ponto azul no mapa) agora acompanha seu deslocamento em tempo real com indicador de direção.',
+        'Motor de rotas reconstruído: cálculo muito mais rápido, cruzando ônibus reais próximos com previsões oficiais e opção a pé para trajetos curtos.',
+      ],
+      fixes: [
+        'Eliminados desvios longos e caminhadas desnecessárias na escolha da melhor parada e linha.',
+        'Atualização em tempo real da distância restante enquanto você caminha até a parada.',
+      ],
+    ),
+    VersionChangelog(
       version: '0.4.0',
       releaseTitle: 'Atualizações automáticas e mais praticidade no dia a dia',
       features: [

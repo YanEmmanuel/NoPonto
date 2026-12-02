@@ -82,6 +82,9 @@ class MapUiState {
   const MapUiState({
     this.userLat = AppConfig.defaultLat,
     this.userLng = AppConfig.defaultLng,
+    this.userHeading,
+    this.userAccuracyMeters,
+    this.hasLiveGpsFix = false,
     this.nearbyStops = const [],
     this.viewportStops = const [],
     this.selectedStop,
@@ -96,6 +99,9 @@ class MapUiState {
 
   final double userLat;
   final double userLng;
+  final double? userHeading;
+  final double? userAccuracyMeters;
+  final bool hasLiveGpsFix;
   final List<TransitStop> nearbyStops;
 
   final List<TransitStop> viewportStops;
@@ -117,6 +123,9 @@ class MapUiState {
   MapUiState copyWith({
     double? userLat,
     double? userLng,
+    double? userHeading,
+    double? userAccuracyMeters,
+    bool? hasLiveGpsFix,
     List<TransitStop>? nearbyStops,
     List<TransitStop>? viewportStops,
     TransitStop? selectedStop,
@@ -134,6 +143,9 @@ class MapUiState {
     return MapUiState(
       userLat: userLat ?? this.userLat,
       userLng: userLng ?? this.userLng,
+      userHeading: userHeading ?? this.userHeading,
+      userAccuracyMeters: userAccuracyMeters ?? this.userAccuracyMeters,
+      hasLiveGpsFix: hasLiveGpsFix ?? this.hasLiveGpsFix,
       nearbyStops: nearbyStops ?? this.nearbyStops,
       viewportStops: viewportStops ?? this.viewportStops,
       selectedStop:
@@ -184,8 +196,34 @@ class MapStateNotifier extends StateNotifier<MapUiState> {
   StreamSubscription<StopPresenceEvent>? _presenceSub;
   StreamSubscription<bool>? _connectionSub;
 
-  Future<void> updateUserLocation(double lat, double lng) async {
-    state = state.copyWith(userLat: lat, userLng: lng);
+  void updateUserCoordinatesOnly(
+    double lat,
+    double lng, {
+    double? heading,
+    double? accuracyMeters,
+  }) {
+    state = state.copyWith(
+      userLat: lat,
+      userLng: lng,
+      userHeading: heading,
+      userAccuracyMeters: accuracyMeters,
+      hasLiveGpsFix: true,
+    );
+  }
+
+  Future<void> updateUserLocation(
+    double lat,
+    double lng, {
+    double? heading,
+    double? accuracyMeters,
+  }) async {
+    state = state.copyWith(
+      userLat: lat,
+      userLng: lng,
+      userHeading: heading,
+      userAccuracyMeters: accuracyMeters,
+      hasLiveGpsFix: true,
+    );
     await refreshNearbyStops();
   }
 

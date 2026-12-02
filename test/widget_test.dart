@@ -8,10 +8,15 @@ import 'package:noponto/core/utils/freshness_helper.dart';
 import 'package:noponto/core/utils/polyline_interpolator.dart';
 import 'package:noponto/data/local/local_sqlite_database.dart';
 import 'package:noponto/data/models/favorite_item.dart';
+import 'package:noponto/data/models/live_vehicle.dart';
+import 'package:noponto/data/models/planned_route.dart';
 import 'package:noponto/data/models/sync_bundle.dart';
 import 'package:noponto/data/models/transit_route.dart';
 import 'package:noponto/data/models/transit_stop.dart';
 import 'package:noponto/features/map/providers/app_providers.dart';
+import 'package:noponto/features/routing/approaching_bus_evaluator.dart';
+import 'package:noponto/features/routing/routing_provider.dart';
+import 'package:noponto/features/routing/widgets/guided_navigation_overlay.dart';
 import 'package:noponto/features/trip/alighting_alarm_service.dart';
 import 'package:noponto/features/trip/trip_state.dart';
 import 'package:noponto/features/updates/app_changelog.dart';
@@ -181,8 +186,8 @@ void main() {
     });
 
     test('resolves bundled changelog entry for current version', () {
-      final entry = AppChangelog.forVersion('v0.4.0+9');
-      expect(entry.version, '0.4.0');
+      final entry = AppChangelog.forVersion('v0.4.1+10');
+      expect(entry.version, '0.4.1');
       expect(entry.features, isNotEmpty);
       expect(entry.fixes, isNotEmpty);
     });
@@ -216,6 +221,145 @@ void main() {
       await notifier.dismissVersion('0.4.1');
       expect(notifier.state.shouldPromptUpdate, isFalse);
       expect(fakeService.dismissedVersion, '0.4.1');
+    });
+  });
+
+  group('ApproachingBusEvaluator', () {
+    const boardStop = RouteStopPoint(
+      code: 'PARADA#1582',
+      name: 'P1582',
+      nickname: 'Parada Lagoa',
+      address: 'Av. Epitácio Pessoa',
+      lat: -7.1195,
+      lng: -34.8819,
+      distanceMeters: 2000,
+    );
+
+    const transitLeg = RouteLeg(
+      mode: 'TRANSIT',
+      distanceMeters: 4500,
+      durationSeconds: 900,
+      polyline: [
+        [-34.8819, -7.1195],
+        [-34.8451, -7.0989],
+      ],
+      routeCode: 'SAO0510',
+      shortNumber: '510',
+      routeName: 'TAMBAÚ',
+      direction: 'outbound',
+      boardStop: boardStop,
+      vehiclePrefix: '0812',
+    );
+
+    LiveVehicle makeBus({
+      required String prefix,
+      required double distMeters,
+      int? etaSeconds,
+      int? remainingMeters,
+    }) {
+      final now = DateTime.now();
+      return LiveVehicle(
+        vehiclePrefix: prefix,
+        routeCode: 'SAO0510',
+        lat: -7.1210,
+        lng: -34.8830,
+        bearing: 45,
+        speedKmh: 25,
+        direction: 'outbound',
+        distMeters: distMeters,
+        shapeProgress: 0.2,
+        lastSeenAt: now,
+        lastMovedAt: now,
+        freshness: 'live',
+        source: 'official',
+        nextStopEtas: etaSeconds != null && remainingMeters != null
+            ? [
+                VehicleStopEtaModel(
+                  stopCode: 'PARADA#1582',
+                  distanceMeters: 2000,
+                  remainingMeters: remainingMeters,
+                  etaSeconds: etaSeconds,
+                ),
+              ]
+            : const [],
+      );
+    }
+
+    test('resolves searching, enRoute, approaching, arrived and skipped bus', () {
+      final empty = ApproachingBusEvaluator.evaluate(
+        leg: transitLeg,
+        liveVehicles: const [],
+      );
+      expect(empty.stage, BusApproachStage.searching);
+
+      final enRoute = ApproachingBusEvaluator.evaluate(
+        leg: transitLeg,
+        liveVehicles: [
+          makeBus(
+            prefix: '0812',
+            distMeters: 600,
+            remainingMeters: 1400,
+            etaSeconds: 240,
+          ),
+        ],
+      );
+      expect(enRoute.stage, BusApproachStage.enRoute);
+      expect(enRoute.vehicle?.vehiclePrefix, '0812');
+      expect(enRoute.stopsAway, 4);
+
+      final approaching = ApproachingBusEvaluator.evaluate(
+        leg: transitLeg,
+        liveVehicles: [
+          makeBus(
+            prefix: '0812',
+            distMeters: 1650,
+            remainingMeters: 350,
+            etaSeconds: 75,
+          ),
+        ],
+      );
+      expect(approaching.stage, BusApproachStage.approaching);
+
+      final arrived = ApproachingBusEvaluator.evaluate(
+        leg: transitLeg,
+        liveVehicles: [
+          makeBus(
+            prefix: '0812',
+            distMeters: 1930,
+            remainingMeters: 70,
+            etaSeconds: 18,
+          ),
+          makeBus(
+            prefix: '0955',
+            distMeters: 1100,
+            remainingMeters: 900,
+            etaSeconds: 180,
+          ),
+        ],
+      );
+      expect(arrived.stage, BusApproachStage.arrived);
+      expect(arrived.vehicle?.vehiclePrefix, '0812');
+
+      final afterSkip = ApproachingBusEvaluator.evaluate(
+        leg: transitLeg,
+        liveVehicles: [
+          makeBus(
+            prefix: '0812',
+            distMeters: 1930,
+            remainingMeters: 70,
+            etaSeconds: 18,
+          ),
+          makeBus(
+            prefix: '0955',
+            distMeters: 1100,
+            remainingMeters: 900,
+            etaSeconds: 180,
+          ),
+        ],
+        ignoredVehiclePrefixes: const {'0812'},
+      );
+      expect(afterSkip.stage, BusApproachStage.enRoute);
+      expect(afterSkip.vehicle?.vehiclePrefix, '0955');
     });
   });
 
@@ -523,6 +667,152 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('Nova versão disponível!'), findsOneWidget);
       expect(find.text('Baixar nova versão'), findsOneWidget);
+    });
+
+    testWidgets('GuidedNavigationOverlay shows Uber-style bus arrival and confirms boarding',
+        (tester) async {
+      GoogleFonts.config.allowRuntimeFetching = false;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final now = DateTime.now();
+      const boardStop = RouteStopPoint(
+        code: 'PARADA#1582',
+        name: 'P1582',
+        nickname: 'Parada Lagoa',
+        address: 'Av. Epitácio Pessoa',
+        lat: -7.1195,
+        lng: -34.8819,
+        distanceMeters: 2000,
+      );
+      const alightStop = RouteStopPoint(
+        code: 'PARADA#2010',
+        name: 'P2010',
+        nickname: 'Manaíra Shopping',
+        address: 'Av. Flávio Ribeiro Coutinho',
+        lat: -7.0989,
+        lng: -34.8451,
+        distanceMeters: 6500,
+      );
+      final itinerary = PlannedItinerary(
+        id: 'it-1',
+        categories: const ['FASTEST'],
+        primaryCategory: 'FASTEST',
+        totalDurationMinutes: 20,
+        totalDurationSeconds: 1200,
+        walkingMeters: 120,
+        totalFareType: 'SINGLE',
+        integrationMinutes: 120,
+        integrationCardName: 'Passe Legal',
+        reliabilityBadge: 'LIVE_GPS',
+        estimatedDepartureTime: now,
+        estimatedArrivalTime: now.add(const Duration(minutes: 20)),
+        leaveHomeInMinutes: 0,
+        leaveHomeInstruction: 'Saia agora',
+        transfersCount: 0,
+        legs: [
+          RouteLeg(
+            mode: 'TRANSIT',
+            distanceMeters: 4500,
+            durationSeconds: 900,
+            polyline: const [
+              [-34.8819, -7.1195],
+              [-34.8451, -7.0989],
+            ],
+            routeCode: 'SAO0510',
+            shortNumber: '510',
+            routeName: 'TAMBAÚ',
+            direction: 'outbound',
+            boardStop: boardStop,
+            alightStop: alightStop,
+            stopsCount: 10,
+            vehiclePrefix: '0812',
+            isLive: true,
+            estimatedBoardTime: now,
+            estimatedAlightTime: now.add(const Duration(minutes: 15)),
+          ),
+        ],
+      );
+
+      final arrivedBus = LiveVehicle(
+        vehiclePrefix: '0812',
+        routeCode: 'SAO0510',
+        lat: -7.1196,
+        lng: -34.8820,
+        bearing: 45,
+        speedKmh: 12,
+        direction: 'outbound',
+        distMeters: 1940,
+        shapeProgress: 0.3,
+        lastSeenAt: now,
+        lastMovedAt: now,
+        freshness: 'live',
+        source: 'official',
+        nextStopEtas: const [
+          VehicleStopEtaModel(
+            stopCode: 'PARADA#1582',
+            distanceMeters: 2000,
+            remainingMeters: 60,
+            etaSeconds: 15,
+          ),
+        ],
+      );
+
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+
+      final routingNotifier = container.read(routingProvider.notifier);
+      routingNotifier.state = RoutingUiState(
+        plan: RoutePlanResponse(
+          originLat: -7.1195,
+          originLng: -34.8819,
+          originLabel: 'Lagoa',
+          destLat: -7.0989,
+          destLng: -34.8451,
+          destLabel: 'Manaíra Shopping',
+          requestedDepartureTime: now,
+          itineraries: [itinerary],
+        ),
+        isNavigating: true,
+        activeLegIndex: 0,
+        transitLegPhase: TransitLegPhase.waitingAtStop,
+        approachingBus: ApproachingBusSnapshot(
+          stage: BusApproachStage.arrived,
+          vehicle: arrivedBus,
+          remainingMeters: 60,
+          etaSeconds: 15,
+          stopsAway: 0,
+          progress: 1.0,
+        ),
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: const MaterialApp(
+            home: Scaffold(
+              body: Align(
+                alignment: Alignment.bottomCenter,
+                child: GuidedNavigationOverlay(),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Ônibus chegou na parada!'), findsOneWidget);
+      expect(find.text('Sim, começar embarque'), findsOneWidget);
+
+      await tester.tap(find.text('Sim, começar embarque'));
+      await tester.pump();
+
+      expect(tester.takeException(), isNull);
+      expect(container.read(routingProvider).isOnBoardGuidedBus, isTrue);
+      expect(find.text('Cheguei ao destino'), findsOneWidget);
     });
   });
 }

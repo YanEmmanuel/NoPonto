@@ -25,6 +25,8 @@ class AlightingAlarmService {
 
   static const int _ongoingNotificationId = 1001;
   static const int _alarmNotificationId = 1002;
+  static const int _busApproachingNotificationId = 1003;
+  static const int _busArrivedNotificationId = 1004;
 
   Future<void> ensureInitialized() async {
     if (_initialized || kIsWeb) return;
@@ -123,6 +125,100 @@ class AlightingAlarmService {
           ),
         ),
       );
+    } catch (_) {}
+  }
+
+  Future<void> triggerBusApproachingNotification({
+    required String routeShortNumber,
+    required String stopName,
+    required int? etaSeconds,
+    required double? remainingMeters,
+  }) async {
+    try {
+      await HapticFeedback.mediumImpact();
+    } catch (_) {}
+
+    if (kIsWeb) return;
+    await ensureInitialized();
+    if (!_initialized) return;
+
+    final etaMin = etaSeconds != null ? (etaSeconds / 60).ceil().clamp(1, 99) : null;
+    final distText = remainingMeters != null ? '${remainingMeters.round()}m' : '';
+    final detail = etaMin != null
+        ? 'Falta ~$etaMin min${distText.isNotEmpty ? ' ($distText)' : ''} até $stopName. Prepare-se na parada!'
+        : 'O ônibus está se aproximando de $stopName. Prepare-se na parada!';
+
+    try {
+      await _plugin.show(
+        _busApproachingNotificationId,
+        '🚌 Ônibus se aproximando! (Linha $routeShortNumber)',
+        detail,
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'noponto_boarding_alerts',
+            'Alertas de Embarque',
+            channelDescription:
+                'Avisos em tempo real quando o ônibus está chegando na sua parada',
+            importance: Importance.high,
+            priority: Priority.high,
+            enableVibration: true,
+            playSound: true,
+          ),
+          linux: LinuxNotificationDetails(
+            urgency: LinuxNotificationUrgency.normal,
+          ),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> triggerBusArrivedNotification({
+    required String routeShortNumber,
+    required String stopName,
+    String? vehiclePrefix,
+  }) async {
+    try {
+      await HapticFeedback.heavyImpact();
+      await SystemSound.play(SystemSoundType.alert);
+    } catch (_) {}
+
+    if (kIsWeb) return;
+    await ensureInitialized();
+    if (!_initialized) return;
+
+    final carLabel =
+        vehiclePrefix != null && vehiclePrefix.isNotEmpty ? 'Carro $vehiclePrefix' : 'Seu ônibus';
+
+    try {
+      await _plugin.show(
+        _busArrivedNotificationId,
+        '🔔 Seu ônibus chegou! (Linha $routeShortNumber)',
+        '$carLabel chegou em $stopName. Você já embarcou? Toque para começar o embarque.',
+        const NotificationDetails(
+          android: AndroidNotificationDetails(
+            'noponto_boarding_alerts',
+            'Alertas de Embarque',
+            channelDescription:
+                'Avisos em tempo real quando o ônibus está chegando na sua parada',
+            importance: Importance.max,
+            priority: Priority.max,
+            fullScreenIntent: true,
+            enableVibration: true,
+            playSound: true,
+          ),
+          linux: LinuxNotificationDetails(
+            urgency: LinuxNotificationUrgency.critical,
+          ),
+        ),
+      );
+    } catch (_) {}
+  }
+
+  Future<void> cancelBoardingNotifications() async {
+    if (!_initialized || kIsWeb) return;
+    try {
+      await _plugin.cancel(_busApproachingNotificationId);
+      await _plugin.cancel(_busArrivedNotificationId);
     } catch (_) {}
   }
 

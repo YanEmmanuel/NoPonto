@@ -34,6 +34,22 @@ import '../widgets/floating_search_bar.dart';
 import '../widgets/search_overlay_sheet.dart';
 import '../widgets/transit_bottom_sheet.dart';
 
+class _UserLocationPose {
+  const _UserLocationPose({
+    required this.lat,
+    required this.lng,
+    this.heading,
+    this.speedMps = 0,
+    this.hasFix = false,
+  });
+
+  final double lat;
+  final double lng;
+  final double? heading;
+  final double speedMps;
+  final bool hasFix;
+}
+
 class _AnimatedVehicleTrack {
   _AnimatedVehicleTrack({
     required this.fromDistMeters,
@@ -101,6 +117,14 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
   final ValueNotifier<String?> _followingVehicleNotifier =
       ValueNotifier<String?>(null);
 
+  final ValueNotifier<_UserLocationPose> _userLocationNotifier =
+      ValueNotifier<_UserLocationPose>(
+    const _UserLocationPose(
+      lat: AppConfig.defaultLat,
+      lng: AppConfig.defaultLng,
+    ),
+  );
+
   String? get _followingVehiclePrefix => _followingVehicleNotifier.value;
   set _followingVehiclePrefix(String? value) {
     if (_followingVehicleNotifier.value != value) {
@@ -110,11 +134,14 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
 
   bool _hasFocusedActiveRouteVehicles = false;
   bool _userTookCameraControl = false;
+  bool _followUserLocation = false;
   int _lastUserGestureMs = 0;
   ll.LatLng? _lastKnownCameraCenter;
+  ll.LatLng? _lastNearbyRefreshLocation;
   bool _isShowingStartupModal = false;
 
   late final Ticker _animationTicker;
+  StreamSubscription<Position>? _positionStreamSub;
   Timer? _viewportDebounce;
   int _lastFramePushMs = 0;
 
@@ -137,11 +164,13 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
 
   @override
   void dispose() {
+    _positionStreamSub?.cancel();
     _viewportDebounce?.cancel();
     _animationTicker.dispose();
     _posesNotifier.dispose();
     _clusterZoomNotifier.dispose();
     _followingVehicleNotifier.dispose();
+    _userLocationNotifier.dispose();
     super.dispose();
   }
 
@@ -240,19 +269,31 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
       }
       if (permission == LocationPermission.always ||
           permission == LocationPermission.whileInUse) {
-        final pos = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.high,
-            timeLimit: Duration(seconds: 6),
-          ),
-        );
-        if (!mounted) return;
-        await ref
-            .read(mapStateProvider.notifier)
-            .updateUserLocation(pos.latitude, pos.longitude);
-        if (!_userTookCameraControl) {
-          _moveCamera(pos.latitude, pos.longitude, zoom: 15.2);
+        try {
+          final lastKnown = await Geolocator.getLastKnownPosition();
+          if (mounted && lastKnown != null) {
+            _applyLiveUserPosition(lastKnown, initialFix: true);
+          }
+        } catch (_) {}
+
+        try {
+          final pos = await Geolocator.getCurrentPosition(
+            locationSettings: const LocationSettings(
+              accuracy: LocationAccuracy.high,
+              timeLimit: Duration(seconds: 6),
+            ),
+          );
+          if (mounted) {
+            _applyLiveUserPosition(pos, initialFix: true);
+          }
+        } catch (_) {
+          if (mounted) {
+            await ref.read(mapStateProvider.notifier).refreshNearbyStops();
+          }
         }
+
+        if (!mounted) return;
+        _startLivePositionStream();
       } else {
         await ref.read(mapStateProvider.notifier).refreshNearbyStops();
       }
@@ -260,6 +301,74 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
       if (mounted) {
         await ref.read(mapStateProvider.notifier).refreshNearbyStops();
       }
+    }
+  }
+
+  void _startLivePositionStream() {
+    _positionStreamSub?.cancel();
+    try {
+      _positionStreamSub = Geolocator.getPositionStream(
+        locationSettings: const LocationSettings(
+          accuracy: LocationAccuracy.bestForNavigation,
+          distanceFilter: 3,
+        ),
+      ).listen(
+        (pos) {
+          if (!mounted) return;
+          _applyLiveUserPosition(pos, initialFix: false);
+        },
+        onError: (_) {},
+      );
+    } catch (_) {}
+  }
+
+  void _applyLiveUserPosition(Position pos, {required bool initialFix}) {
+    final validHeading =
+        pos.heading.isFinite && pos.heading >= 0 ? pos.heading : null;
+    final speedMps = pos.speed.isFinite && pos.speed > 0 ? pos.speed : 0.0;
+
+    _userLocationNotifier.value = _UserLocationPose(
+      lat: pos.latitude,
+      lng: pos.longitude,
+      heading: validHeading,
+      speedMps: speedMps,
+      hasFix: true,
+    );
+
+    final lastRefresh = _lastNearbyRefreshLocation;
+    final movedMeters = lastRefresh == null
+        ? double.infinity
+        : PolylineInterpolator.haversineMeters(
+            lastRefresh.latitude,
+            lastRefresh.longitude,
+            pos.latitude,
+            pos.longitude,
+          );
+
+    if (initialFix || movedMeters >= 45) {
+      _lastNearbyRefreshLocation = ll.LatLng(pos.latitude, pos.longitude);
+      ref.read(mapStateProvider.notifier).updateUserLocation(
+            pos.latitude,
+            pos.longitude,
+            heading: validHeading,
+            accuracyMeters: pos.accuracy,
+          );
+    } else {
+      ref.read(mapStateProvider.notifier).updateUserCoordinatesOnly(
+            pos.latitude,
+            pos.longitude,
+            heading: validHeading,
+            accuracyMeters: pos.accuracy,
+          );
+    }
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (initialFix && !_userTookCameraControl) {
+      _moveCamera(pos.latitude, pos.longitude, zoom: 15.4);
+    } else if (_followUserLocation &&
+        _followingVehiclePrefix == null &&
+        nowMs - _lastUserGestureMs >= 450) {
+      _moveCamera(pos.latitude, pos.longitude);
     }
   }
 
@@ -525,6 +634,34 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
         }
       }
 
+      if (routingState.isWaitingAtStop &&
+          routingState.activeGuidedLeg?.boardStop != null) {
+        final waitStop = routingState.activeGuidedLeg!.boardStop!;
+        plannedMarkers.add(
+          fm.Marker(
+            point: ll.LatLng(waitStop.lat, waitStop.lng),
+            width: 54,
+            height: 54,
+            child: Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: NoPontoColors.accentGreen.withValues(alpha: 0.22),
+                border: Border.all(
+                  color: NoPontoColors.accentGreen,
+                  width: 2.5,
+                ),
+              ),
+              alignment: Alignment.center,
+              child: const Icon(
+                Icons.hail_rounded,
+                size: 22,
+                color: NoPontoColors.accentGreen,
+              ),
+            ),
+          ),
+        );
+      }
+
       if (routingState.plan != null) {
         plannedMarkers.add(
           fm.Marker(
@@ -575,11 +712,16 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
             _userTookCameraControl = true;
 
             final prev = _lastKnownCameraCenter;
-            if (prev != null && _followingVehiclePrefix != null) {
+            if (prev != null) {
               final movedLat = (camera.center.latitude - prev.latitude).abs();
               final movedLng = (camera.center.longitude - prev.longitude).abs();
               if (movedLat > 0.00012 || movedLng > 0.00012) {
-                _followingVehiclePrefix = null;
+                if (_followingVehiclePrefix != null) {
+                  _followingVehiclePrefix = null;
+                }
+                if (_followUserLocation) {
+                  _followUserLocation = false;
+                }
               }
             }
           }
@@ -643,27 +785,6 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
               );
               return fm.MarkerLayer(
                 markers: [
-                  fm.Marker(
-                    point: ll.LatLng(mapState.userLat, mapState.userLng),
-                    width: 24,
-                    height: 24,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: NoPontoColors.accentBlue.withValues(alpha: 0.22),
-                      ),
-                      alignment: Alignment.center,
-                      child: Container(
-                        width: 13,
-                        height: 13,
-                        decoration: BoxDecoration(
-                          color: NoPontoColors.accentBlue,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: Colors.white, width: 2.4),
-                        ),
-                      ),
-                    ),
-                  ),
                   ...clusters.map((item) {
                     if (item.isCluster) {
                       return fm.Marker(
@@ -747,6 +868,28 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
                       ),
                     );
                   }),
+                ],
+              );
+            },
+          ),
+        ),
+        RepaintBoundary(
+          child: ValueListenableBuilder<_UserLocationPose>(
+            valueListenable: _userLocationNotifier,
+            builder: (_, pose, __) {
+              final showHeading =
+                  pose.heading != null && pose.speedMps >= 0.5;
+              return fm.MarkerLayer(
+                markers: [
+                  fm.Marker(
+                    point: ll.LatLng(pose.lat, pose.lng),
+                    width: 48,
+                    height: 48,
+                    child: _LiveUserLocationDot(
+                      headingDegrees: showHeading ? pose.heading : null,
+                      hasLiveFix: pose.hasFix,
+                    ),
+                  ),
                 ],
               );
             },
@@ -1041,10 +1184,12 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
                         onPressed: () {
                           _followingVehiclePrefix = null;
                           _userTookCameraControl = true;
+                          _followUserLocation = true;
+                          final pose = _userLocationNotifier.value;
                           _moveCamera(
-                            mapState.userLat,
-                            mapState.userLng,
-                            zoom: 15.5,
+                            pose.hasFix ? pose.lat : mapState.userLat,
+                            pose.hasFix ? pose.lng : mapState.userLng,
+                            zoom: 16.0,
                           );
                         },
                         child: const Icon(Icons.my_location_rounded, size: 22),
@@ -1060,8 +1205,19 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
                   right: isWide ? null : 0,
                   bottom: 0,
                   width: isWide ? AppSpacing.maxOverlayWidth : null,
-                  child: const RepaintBoundary(
-                    child: GuidedNavigationOverlay(),
+                  child: RepaintBoundary(
+                    child: GuidedNavigationOverlay(
+                      onFocusVehicle: (lat, lng, prefix) {
+                        _followingVehiclePrefix = prefix;
+                        _userTookCameraControl = false;
+                        _moveCamera(
+                          lat,
+                          lng,
+                          zoom: 15.8,
+                          preserveCloserZoom: true,
+                        );
+                      },
+                    ),
                   ),
                 )
               else if (routingState.hasPlan || routingState.isLoading)
@@ -1129,6 +1285,100 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
           );
         },
       ),
+    );
+  }
+}
+
+class _LiveUserLocationDot extends StatefulWidget {
+  const _LiveUserLocationDot({
+    this.headingDegrees,
+    required this.hasLiveFix,
+  });
+
+  final double? headingDegrees;
+  final bool hasLiveFix;
+
+  @override
+  State<_LiveUserLocationDot> createState() => _LiveUserLocationDotState();
+}
+
+class _LiveUserLocationDotState extends State<_LiveUserLocationDot>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulseController;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat(reverse: true);
+  }
+
+  @override
+  void dispose() {
+    _pulseController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _pulseController,
+      builder: (_, __) {
+        final haloSize = widget.hasLiveFix
+            ? 28.0 + (_pulseController.value * 14.0)
+            : 26.0;
+        final haloAlpha = widget.hasLiveFix
+            ? 0.28 - (_pulseController.value * 0.14)
+            : 0.2;
+
+        return Stack(
+          alignment: Alignment.center,
+          children: [
+            Container(
+              width: haloSize,
+              height: haloSize,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: NoPontoColors.accentBlue.withValues(alpha: haloAlpha),
+              ),
+            ),
+            if (widget.headingDegrees != null)
+              Transform.rotate(
+                angle: (widget.headingDegrees! * math.pi) / 180,
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: Container(
+                    margin: const EdgeInsets.only(top: 5),
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: NoPontoColors.accentBlue,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 1.5),
+                    ),
+                  ),
+                ),
+              ),
+            Container(
+              width: 15,
+              height: 15,
+              decoration: BoxDecoration(
+                color: NoPontoColors.accentBlue,
+                shape: BoxShape.circle,
+                border: Border.all(color: Colors.white, width: 2.6),
+                boxShadow: const [
+                  BoxShadow(
+                    color: Color(0x55276EF1),
+                    blurRadius: 8,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

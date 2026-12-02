@@ -1,11 +1,20 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/models/live_vehicle.dart';
 import '../../data/models/planned_route.dart';
 import '../../data/models/transit_stop.dart';
 import '../../data/repositories/transit_repository.dart';
 import '../map/providers/app_providers.dart';
+import '../settings/app_preferences_provider.dart';
+import '../trip/alighting_alarm_service.dart';
+import '../trip/trip_controller.dart';
+import 'approaching_bus_evaluator.dart';
 
 enum MapPickTarget { origin, destination }
+
+enum TransitLegPhase { waitingAtStop, onBoard }
 
 class RoutingUiState {
   const RoutingUiState({
@@ -19,6 +28,14 @@ class RoutingUiState {
     this.pickingTarget,
     this.isNavigating = false,
     this.activeLegIndex = 0,
+    this.transitLegPhase = TransitLegPhase.waitingAtStop,
+    this.approachingBus =
+        const ApproachingBusSnapshot(stage: BusApproachStage.searching),
+    this.boardedVehiclePrefix,
+    this.ignoredVehiclePrefixes = const {},
+    this.approachingNotifiedLegIndex,
+    this.arrivedNotifiedLegIndex,
+    this.alightingNotifiedLegIndex,
   });
 
   final PlaceSuggestion? origin;
@@ -31,6 +48,13 @@ class RoutingUiState {
   final MapPickTarget? pickingTarget;
   final bool isNavigating;
   final int activeLegIndex;
+  final TransitLegPhase transitLegPhase;
+  final ApproachingBusSnapshot approachingBus;
+  final String? boardedVehiclePrefix;
+  final Set<String> ignoredVehiclePrefixes;
+  final int? approachingNotifiedLegIndex;
+  final int? arrivedNotifiedLegIndex;
+  final int? alightingNotifiedLegIndex;
 
   bool get hasPlan => plan != null;
 
@@ -48,6 +72,16 @@ class RoutingUiState {
     return it.legs[idx];
   }
 
+  bool get isWaitingAtStop =>
+      isNavigating &&
+      (activeGuidedLeg?.isTransit ?? false) &&
+      transitLegPhase == TransitLegPhase.waitingAtStop;
+
+  bool get isOnBoardGuidedBus =>
+      isNavigating &&
+      (activeGuidedLeg?.isTransit ?? false) &&
+      transitLegPhase == TransitLegPhase.onBoard;
+
   RoutingUiState copyWith({
     PlaceSuggestion? origin,
     PlaceSuggestion? destination,
@@ -64,6 +98,17 @@ class RoutingUiState {
     bool clearPickingTarget = false,
     bool? isNavigating,
     int? activeLegIndex,
+    TransitLegPhase? transitLegPhase,
+    ApproachingBusSnapshot? approachingBus,
+    String? boardedVehiclePrefix,
+    bool clearBoardedVehiclePrefix = false,
+    Set<String>? ignoredVehiclePrefixes,
+    int? approachingNotifiedLegIndex,
+    bool clearApproachingNotified = false,
+    int? arrivedNotifiedLegIndex,
+    bool clearArrivedNotified = false,
+    int? alightingNotifiedLegIndex,
+    bool clearAlightingNotified = false,
   }) {
     return RoutingUiState(
       origin: origin ?? this.origin,
@@ -79,14 +124,41 @@ class RoutingUiState {
           clearPickingTarget ? null : (pickingTarget ?? this.pickingTarget),
       isNavigating: isNavigating ?? this.isNavigating,
       activeLegIndex: activeLegIndex ?? this.activeLegIndex,
+      transitLegPhase: transitLegPhase ?? this.transitLegPhase,
+      approachingBus: approachingBus ?? this.approachingBus,
+      boardedVehiclePrefix: clearBoardedVehiclePrefix
+          ? null
+          : (boardedVehiclePrefix ?? this.boardedVehiclePrefix),
+      ignoredVehiclePrefixes:
+          ignoredVehiclePrefixes ?? this.ignoredVehiclePrefixes,
+      approachingNotifiedLegIndex: clearApproachingNotified
+          ? null
+          : (approachingNotifiedLegIndex ?? this.approachingNotifiedLegIndex),
+      arrivedNotifiedLegIndex: clearArrivedNotified
+          ? null
+          : (arrivedNotifiedLegIndex ?? this.arrivedNotifiedLegIndex),
+      alightingNotifiedLegIndex: clearAlightingNotified
+          ? null
+          : (alightingNotifiedLegIndex ?? this.alightingNotifiedLegIndex),
     );
   }
 }
 
 class RoutingController extends StateNotifier<RoutingUiState> {
-  RoutingController(this._repo, this._ref) : super(const RoutingUiState());
+  RoutingController(this._repo, this._alarmService, this._ref)
+      : super(const RoutingUiState()) {
+    _ref.listen<List<LiveVehicle>>(
+      mapStateProvider.select((s) => s.liveVehicles),
+      (_, nextVehicles) {
+        if (state.isNavigating) {
+          evaluateLiveVehicles(nextVehicles);
+        }
+      },
+    );
+  }
 
   final TransitRepository _repo;
+  final AlightingAlarmService _alarmService;
   final Ref _ref;
 
   PlaceSuggestion _buildCurrentLocationOrigin() {
@@ -102,8 +174,9 @@ class RoutingController extends StateNotifier<RoutingUiState> {
   }
 
   void ensureDefaultOrigin() {
-    if (state.origin != null) return;
-    state = state.copyWith(origin: _buildCurrentLocationOrigin());
+    if (state.origin == null || state.origin!.source == 'gps') {
+      state = state.copyWith(origin: _buildCurrentLocationOrigin());
+    }
   }
 
   void resetOriginToCurrentLocation() {
@@ -199,6 +272,14 @@ class RoutingController extends StateNotifier<RoutingUiState> {
       clearError: true,
       isNavigating: false,
       activeLegIndex: 0,
+      transitLegPhase: TransitLegPhase.waitingAtStop,
+      approachingBus:
+          const ApproachingBusSnapshot(stage: BusApproachStage.searching),
+      clearBoardedVehiclePrefix: true,
+      ignoredVehiclePrefixes: const {},
+      clearApproachingNotified: true,
+      clearArrivedNotified: true,
+      clearAlightingNotified: true,
     );
 
     try {
@@ -231,18 +312,39 @@ class RoutingController extends StateNotifier<RoutingUiState> {
       selectedItineraryIndex: index,
       isNavigating: false,
       activeLegIndex: 0,
+      transitLegPhase: TransitLegPhase.waitingAtStop,
+      approachingBus:
+          const ApproachingBusSnapshot(stage: BusApproachStage.searching),
+      clearBoardedVehiclePrefix: true,
+      ignoredVehiclePrefixes: const {},
+      clearApproachingNotified: true,
+      clearArrivedNotified: true,
+      clearAlightingNotified: true,
     );
   }
 
   void startGuidedNavigation() {
     if (state.selectedItinerary == null) return;
-    state = state.copyWith(isNavigating: true, activeLegIndex: 0);
+    state = state.copyWith(
+      isNavigating: true,
+      activeLegIndex: 0,
+      transitLegPhase: TransitLegPhase.waitingAtStop,
+      approachingBus:
+          const ApproachingBusSnapshot(stage: BusApproachStage.searching),
+      clearBoardedVehiclePrefix: true,
+      ignoredVehiclePrefixes: const {},
+      clearApproachingNotified: true,
+      clearArrivedNotified: true,
+      clearAlightingNotified: true,
+    );
+
     final firstTransit = state.selectedItinerary!.transitLegs.firstOrNull;
     if (firstTransit?.routeCode != null) {
       _ref
           .read(mapStateProvider.notifier)
           .selectRoute(firstTransit!.routeCode!);
     }
+    evaluateLiveVehicles(_ref.read(mapStateProvider).liveVehicles);
   }
 
   void nextGuidedStep() {
@@ -253,28 +355,194 @@ class RoutingController extends StateNotifier<RoutingUiState> {
       stopGuidedNavigation();
       return;
     }
-    state = state.copyWith(activeLegIndex: nextIdx);
+    state = state.copyWith(
+      activeLegIndex: nextIdx,
+      transitLegPhase: TransitLegPhase.waitingAtStop,
+      approachingBus:
+          const ApproachingBusSnapshot(stage: BusApproachStage.searching),
+      clearBoardedVehiclePrefix: true,
+      ignoredVehiclePrefixes: const {},
+      clearApproachingNotified: true,
+      clearArrivedNotified: true,
+      clearAlightingNotified: true,
+    );
     final leg = it.legs[nextIdx];
     if (leg.isTransit && leg.routeCode != null) {
       _ref.read(mapStateProvider.notifier).selectRoute(leg.routeCode!);
     }
+    evaluateLiveVehicles(_ref.read(mapStateProvider).liveVehicles);
   }
 
   void prevGuidedStep() {
+    if (state.isOnBoardGuidedBus) {
+      returnToWaitingAtStop();
+      return;
+    }
     if (state.activeLegIndex <= 0) return;
-    state = state.copyWith(activeLegIndex: state.activeLegIndex - 1);
+    final prevIdx = state.activeLegIndex - 1;
+    state = state.copyWith(
+      activeLegIndex: prevIdx,
+      transitLegPhase: TransitLegPhase.waitingAtStop,
+      approachingBus:
+          const ApproachingBusSnapshot(stage: BusApproachStage.searching),
+      clearBoardedVehiclePrefix: true,
+      ignoredVehiclePrefixes: const {},
+      clearApproachingNotified: true,
+      clearArrivedNotified: true,
+      clearAlightingNotified: true,
+    );
+    evaluateLiveVehicles(_ref.read(mapStateProvider).liveVehicles);
+  }
+
+  void confirmBoarding({String? vehiclePrefix}) {
+    final leg = state.activeGuidedLeg;
+    if (!state.isNavigating || leg == null || !leg.isTransit) return;
+
+    final resolvedPrefix = vehiclePrefix ??
+        state.approachingBus.vehicle?.vehiclePrefix ??
+        leg.vehiclePrefix;
+
+    state = state.copyWith(
+      transitLegPhase: TransitLegPhase.onBoard,
+      boardedVehiclePrefix: resolvedPrefix,
+    );
+    _alarmService.cancelBoardingNotifications();
+  }
+
+  void returnToWaitingAtStop() {
+    if (!state.isNavigating) return;
+    state = state.copyWith(
+      transitLegPhase: TransitLegPhase.waitingAtStop,
+      clearBoardedVehiclePrefix: true,
+    );
+    evaluateLiveVehicles(_ref.read(mapStateProvider).liveVehicles);
+  }
+
+  void skipCurrentVehicle() {
+    final currentPrefix = state.approachingBus.vehicle?.vehiclePrefix;
+    if (currentPrefix == null) return;
+
+    final updatedIgnored = {...state.ignoredVehiclePrefixes, currentPrefix};
+    state = state.copyWith(
+      ignoredVehiclePrefixes: updatedIgnored,
+      clearApproachingNotified: true,
+      clearArrivedNotified: true,
+    );
+    _alarmService.cancelBoardingNotifications();
+    evaluateLiveVehicles(_ref.read(mapStateProvider).liveVehicles);
+  }
+
+  void evaluateLiveVehicles(List<LiveVehicle> vehicles) {
+    final leg = state.activeGuidedLeg;
+    if (!state.isNavigating || leg == null || !leg.isTransit) return;
+
+    final matchingRouteVehicles = leg.routeCode != null
+        ? vehicles.where((v) => v.routeCode == leg.routeCode).toList()
+        : vehicles;
+    final pool =
+        matchingRouteVehicles.isNotEmpty ? matchingRouteVehicles : vehicles;
+
+    if (state.transitLegPhase == TransitLegPhase.waitingAtStop) {
+      final snapshot = ApproachingBusEvaluator.evaluate(
+        leg: leg,
+        liveVehicles: pool,
+        ignoredVehiclePrefixes: state.ignoredVehiclePrefixes,
+      );
+
+      final legIdx = state.activeLegIndex;
+      var approachingNotified = state.approachingNotifiedLegIndex;
+      var arrivedNotified = state.arrivedNotifiedLegIndex;
+
+      if (snapshot.stage == BusApproachStage.arrived &&
+          arrivedNotified != legIdx) {
+        arrivedNotified = legIdx;
+        approachingNotified = legIdx;
+        _alarmService.triggerBusArrivedNotification(
+          routeShortNumber: leg.shortNumber ?? '',
+          stopName: leg.boardStop?.displayLabel ?? 'sua parada',
+          vehiclePrefix: snapshot.vehicle?.vehiclePrefix,
+        );
+      } else if (snapshot.stage == BusApproachStage.approaching &&
+          approachingNotified != legIdx) {
+        approachingNotified = legIdx;
+        _alarmService.triggerBusApproachingNotification(
+          routeShortNumber: leg.shortNumber ?? '',
+          stopName: leg.boardStop?.displayLabel ?? 'sua parada',
+          etaSeconds: snapshot.etaSeconds,
+          remainingMeters: snapshot.remainingMeters,
+        );
+      }
+
+      state = state.copyWith(
+        approachingBus: snapshot,
+        approachingNotifiedLegIndex: approachingNotified,
+        arrivedNotifiedLegIndex: arrivedNotified,
+      );
+      return;
+    }
+
+    if (state.transitLegPhase == TransitLegPhase.onBoard &&
+        leg.alightStop != null &&
+        pool.isNotEmpty) {
+      final targetPrefix = state.boardedVehiclePrefix ?? leg.vehiclePrefix;
+      final bus = pool.firstWhere(
+        (v) => targetPrefix != null && v.vehiclePrefix == targetPrefix,
+        orElse: () => pool.first,
+      );
+      final remMeters =
+          math.max(0.0, leg.alightStop!.distanceMeters - bus.distMeters);
+      final stopsRemaining = (remMeters / 350.0).ceil();
+      final stopThreshold =
+          _ref.read(appPreferencesProvider).alightingAlarmStops;
+
+      final shouldTrigger = shouldTriggerAlightingAlarm(
+        stopsRemaining: stopsRemaining,
+        remainingMeters: remMeters,
+        alreadyTriggered: state.alightingNotifiedLegIndex == state.activeLegIndex,
+        stopThreshold: stopThreshold,
+      );
+
+      if (shouldTrigger) {
+        state = state.copyWith(
+          alightingNotifiedLegIndex: state.activeLegIndex,
+        );
+        _alarmService.triggerAlightingAlarm(
+          routeShortNumber: leg.shortNumber ?? '',
+          destinationName: leg.alightStop!.displayLabel,
+          stopsRemaining: stopsRemaining,
+          remainingMeters: remMeters,
+        );
+      }
+    }
   }
 
   void stopGuidedNavigation() {
-    state = state.copyWith(isNavigating: false, activeLegIndex: 0);
+    _alarmService.cancelBoardingNotifications();
+    state = state.copyWith(
+      isNavigating: false,
+      activeLegIndex: 0,
+      transitLegPhase: TransitLegPhase.waitingAtStop,
+      approachingBus:
+          const ApproachingBusSnapshot(stage: BusApproachStage.searching),
+      clearBoardedVehiclePrefix: true,
+      ignoredVehiclePrefixes: const {},
+      clearApproachingNotified: true,
+      clearArrivedNotified: true,
+      clearAlightingNotified: true,
+    );
   }
 
   void clearRouting() {
+    _alarmService.cancelBoardingNotifications();
     state = const RoutingUiState();
   }
 }
 
 final routingProvider =
     StateNotifierProvider<RoutingController, RoutingUiState>((ref) {
-  return RoutingController(ref.watch(transitRepositoryProvider), ref);
+  return RoutingController(
+    ref.watch(transitRepositoryProvider),
+    ref.watch(alightingAlarmServiceProvider),
+    ref,
+  );
 });
