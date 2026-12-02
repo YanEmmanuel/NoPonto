@@ -1,0 +1,86 @@
+name: Android APK Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Tag da release (ex: v0.3.0)"
+        required: true
+        default: "v0.3.0"
+      api_base_url:
+        description: "URL da API NoPonto em produção"
+        required: true
+        default: "https://api.nopono.yandev.cc"
+
+permissions:
+  contents: write
+
+jobs:
+  build-android-apk:
+    name: Build & Release Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout do repositório
+        uses: actions/checkout@v4
+
+      - name: Configurar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Configurar Flutter (stable)
+        uses: subosito/flutter-action@v2
+        with:
+          channel: "stable"
+          cache: true
+
+      - name: Instalar dependências
+        run: flutter pub get
+
+      - name: Rodar testes unitários
+        run: flutter test
+
+      - name: Resolver tag e URL da API
+        id: meta
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.release_tag }}"
+            API_URL="${{ github.event.inputs.api_base_url }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            API_URL="${{ vars.API_BASE_URL || 'https://api.nopono.yandev.cc' }}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "api_url=${API_URL}" >> "$GITHUB_OUTPUT"
+          echo "apk_name=NoPonto-${TAG}-android.apk" >> "$GITHUB_OUTPUT"
+
+      - name: Compilar APK Release (Universal)
+        run: |
+          flutter build apk --release \
+            --dart-define=API_BASE_URL=${{ steps.meta.outputs.api_url }}
+          cp build/app/outputs/flutter-apk/app-release.apk "${{ steps.meta.outputs.apk_name }}"
+
+      - name: Publicar APK como Artifact do Workflow
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.apk_name }}
+          path: ${{ steps.meta.outputs.apk_name }}
+
+      - name: Criar ou atualizar GitHub Release com o APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "NoPonto ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
+          body: |
+            ### NoPonto Android (${{ steps.meta.outputs.tag }})
+            - API configurada: `${{ steps.meta.outputs.api_url }}`
+            - Baixe o arquivo `${{ steps.meta.outputs.apk_name }}` abaixo e instale no seu celular Android.
+          files: |
+            ${{ steps.meta.outputs.apk_name }}

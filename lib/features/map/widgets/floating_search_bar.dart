@@ -1,0 +1,299 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/freshness_helper.dart';
+import '../../../data/models/favorite_item.dart';
+import '../../favorites/favorite_editor_sheet.dart';
+import '../../favorites/favorites_provider.dart';
+import '../../trip/trip_controller.dart';
+import '../providers/app_providers.dart';
+
+/// Barra flutuante orgânica Material You 3 (estilo Google Maps + Uber)
+/// com pílulas tonais de 1 toque e botão suave de tema Dark/Light.
+class FloatingSearchBar extends ConsumerWidget {
+  const FloatingSearchBar({
+    super.key,
+    required this.onSearchTap,
+    required this.onWhereToTap,
+    required this.onFavoriteTap,
+    required this.onStarterHintTap,
+  });
+
+  final VoidCallback onSearchTap;
+  final VoidCallback onWhereToTap;
+  final ValueChanged<FavoriteItem> onFavoriteTap;
+  final ValueChanged<String> onStarterHintTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final palette = context.npColors;
+    final selectedRoute =
+        ref.watch(mapStateProvider.select((s) => s.selectedRoute));
+    final favorites = ref.watch(favoritesProvider);
+    final activeTrip = ref.watch(tripControllerProvider);
+
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Material(
+                    color: palette.pillSurface,
+                    elevation: isDark ? 6 : 4,
+                    shadowColor: const Color(0x33000000),
+                    borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+                    child: InkWell(
+                      borderRadius:
+                          BorderRadius.circular(AppSpacing.radiusPill),
+                      onTap: onSearchTap,
+                      child: SizedBox(
+                        height: 52,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: selectedRoute != null
+                                      ? palette.transitBlueContainer
+                                      : palette.cardSurface,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  selectedRoute != null
+                                      ? Icons.directions_bus_rounded
+                                      : Icons.search_rounded,
+                                  size: 18,
+                                  color: selectedRoute != null
+                                      ? palette.transitBlue
+                                      : Theme.of(context).colorScheme.onSurface,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  selectedRoute != null
+                                      ? 'Linha ${selectedRoute.summary.shortNumber} · ${selectedRoute.summary.name}'
+                                      : 'Buscar linha, bairro ou parada...',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .bodyLarge
+                                      ?.copyWith(
+                                        fontWeight: selectedRoute != null
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        color: selectedRoute != null
+                                            ? Theme.of(context)
+                                                .colorScheme
+                                                .onSurface
+                                            : palette.mutedText,
+                                      ),
+                                ),
+                              ),
+                              if (selectedRoute != null)
+                                IconButton(
+                                  visualDensity: VisualDensity.compact,
+                                  icon: const Icon(Icons.close_rounded, size: 19),
+                                  onPressed: () => ref
+                                      .read(mapStateProvider.notifier)
+                                      .clearSelectedRoute(),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Material(
+                  color: palette.pillSurface,
+                  elevation: isDark ? 6 : 4,
+                  shadowColor: const Color(0x33000000),
+                  shape: const CircleBorder(),
+                  child: SizedBox(
+                    width: 52,
+                    height: 52,
+                    child: IconButton(
+                      tooltip: isDark ? 'Uber Light Mode' : 'Uber Dark Mode',
+                      icon: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        child: Icon(
+                          isDark
+                              ? Icons.light_mode_rounded
+                              : Icons.dark_mode_rounded,
+                          key: ValueKey<bool>(isDark),
+                          size: 21,
+                        ),
+                      ),
+                      onPressed: () {
+                        ref.read(themeModeProvider.notifier).state =
+                            isDark ? ThemeMode.light : ThemeMode.dark;
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
+
+            // Pílulas orgânicas de acesso rápido
+            const SizedBox(height: 10),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  _OrganicQuickPill(
+                    text: '🧭 Para onde vamos?',
+                    backgroundColor: palette.transitBlueContainer,
+                    textColor: palette.transitBlue,
+                    onTap: onWhereToTap,
+                  ),
+                  const SizedBox(width: 8),
+                  if (activeTrip != null) ...[
+                    _IntegrationCountdownPill(
+                      onTap: () => ref
+                          .read(mapStateProvider.notifier)
+                          .selectRoute(activeTrip.routeCode),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
+                  if (favorites.isNotEmpty)
+                    ...favorites.map(
+                      (fav) => Padding(
+                        padding: const EdgeInsets.only(right: 8),
+                        child: _OrganicQuickPill(
+                          text: '${fav.emoji} ${fav.label}',
+                          backgroundColor: palette.pillSurface,
+                          onTap: () => onFavoriteTap(fav),
+                          onLongPress: () {
+                            showModalBottomSheet<void>(
+                              context: context,
+                              isScrollControlled: true,
+                              backgroundColor: Colors.transparent,
+                              builder: (_) => FavoriteEditorSheet(
+                                kind: fav.kind,
+                                refCode: fav.refCode,
+                                defaultLabel: fav.label,
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    )
+                  else ...[
+                    _OrganicQuickPill(
+                      text: '🏠 Ponto de Casa',
+                      backgroundColor: palette.pillSurface,
+                      onTap: () => onStarterHintTap(''),
+                    ),
+                    const SizedBox(width: 8),
+                    _OrganicQuickPill(
+                      text: '🎓 Parada UFPB',
+                      backgroundColor: palette.pillSurface,
+                      onTap: () => onStarterHintTap('UFPB'),
+                    ),
+                    const SizedBox(width: 8),
+                    _OrganicQuickPill(
+                      text: '💼 Trabalho',
+                      backgroundColor: palette.pillSurface,
+                      onTap: () => onStarterHintTap('Centro'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Isola o tick de 1s do cronômetro apenas na pílula ⏱️ Integração.
+class _IntegrationCountdownPill extends ConsumerWidget {
+  const _IntegrationCountdownPill({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final trip = ref.watch(tripControllerProvider);
+    final now = ref.watch(liveClockProvider).valueOrNull ?? DateTime.now();
+    if (trip == null) return const SizedBox.shrink();
+    final palette = context.npColors;
+    final mins = trip.remainingIntegration(now).inMinutes;
+
+    return _OrganicQuickPill(
+      text: '⏱️ Integração ${FreshnessHelper.formatDurationCompact(mins)}',
+      backgroundColor: palette.liveGreenContainer,
+      textColor: palette.liveGreen,
+      onTap: onTap,
+    );
+  }
+}
+
+class _OrganicQuickPill extends StatefulWidget {
+  const _OrganicQuickPill({
+    required this.text,
+    required this.backgroundColor,
+    required this.onTap,
+    this.textColor,
+    this.onLongPress,
+  });
+
+  final String text;
+  final Color backgroundColor;
+  final Color? textColor;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+
+  @override
+  State<_OrganicQuickPill> createState() => _OrganicQuickPillState();
+}
+
+class _OrganicQuickPillState extends State<_OrganicQuickPill> {
+  bool _pressed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedScale(
+      scale: _pressed ? 0.94 : 1.0,
+      duration: const Duration(milliseconds: 110),
+      curve: Curves.easeOutCubic,
+      child: Material(
+        color: widget.backgroundColor,
+        elevation: 3,
+        shadowColor: const Color(0x28000000),
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: widget.onTap,
+          onLongPress: widget.onLongPress,
+          onHighlightChanged: (v) => setState(() => _pressed = v),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+            child: Text(
+              widget.text,
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    fontSize: 12.5,
+                    color: widget.textColor,
+                  ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
