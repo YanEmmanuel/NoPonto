@@ -58,14 +58,21 @@ jobs:
           def rewriteRepos = { RepositoryHandler repos ->
               repos.each { repo ->
                   if (repo instanceof MavenArtifactRepository) {
-                      def url = repo.url.toString()
-                      if (url.startsWith("https://repo.maven.apache.org/maven2") ||
-                          url.startsWith("https://repo1.maven.org/maven2")) {
+                      def u = repo.url.toString()
+                      if (u.startsWith("https://repo.maven.apache.org/maven2") ||
+                          u.startsWith("https://repo1.maven.org/maven2")) {
                           repo.setUrl(GOOGLE_MAVEN_CENTRAL)
                       }
                   }
               }
-              repos.addFirst(repos.maven { url = GOOGLE_MAVEN_CENTRAL })
+              if (repos.findByName("GoogleMavenCentralMirror") == null) {
+                  def mirror = repos.maven {
+                      name = "GoogleMavenCentralMirror"
+                      url = GOOGLE_MAVEN_CENTRAL
+                  }
+                  repos.remove(mirror)
+                  repos.addFirst(mirror)
+              }
           }
 
           gradle.settingsEvaluated { settings ->
