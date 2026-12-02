@@ -1,4 +1,8 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'package:noponto/app.dart';
 import 'package:noponto/core/utils/fast_stop_clusterer.dart';
 import 'package:noponto/core/utils/freshness_helper.dart';
 import 'package:noponto/core/utils/polyline_interpolator.dart';
@@ -7,6 +11,7 @@ import 'package:noponto/data/models/favorite_item.dart';
 import 'package:noponto/data/models/sync_bundle.dart';
 import 'package:noponto/data/models/transit_route.dart';
 import 'package:noponto/data/models/transit_stop.dart';
+import 'package:noponto/features/map/providers/app_providers.dart';
 import 'package:noponto/features/trip/alighting_alarm_service.dart';
 import 'package:noponto/features/trip/trip_state.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -277,6 +282,53 @@ void main() {
       );
       expect(expanded.length, 20);
       expect(expanded.every((c) => !c.isCluster), isTrue);
+    });
+  });
+
+  group('Boot Completo Mobile (390x844) + Concorrência SQLite', () {
+    test('abertura concorrente do LocalSqliteDatabase não falha com table already exists', () async {
+      final db = LocalSqliteDatabase(customPath: inMemoryDatabasePath);
+      final results = await Future.wait([
+        db.getFavorites(),
+        db.loadActiveTrip(),
+        db.getSyncedVersion(),
+        db.queryNearbyStopsOffline(lat: -7.1195, lng: -34.8819),
+      ]);
+      expect(results.length, 4);
+      await db.close();
+    });
+
+    testWidgets('NoPontoApp abre em tela de celular (390x844) sem erros ou crashes', (tester) async {
+      GoogleFonts.config.allowRuntimeFetching = false;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final testDb = LocalSqliteDatabase(customPath: inMemoryDatabasePath);
+      addTearDown(testDb.close);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            localDbProvider.overrideWithValue(testDb),
+          ],
+          child: const NoPontoApp(),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('🧭 Para onde vamos?'), findsOneWidget);
+
+      // Testa abrir a tela "Para onde vamos?" sem crash de Riverpod
+      await tester.tap(find.text('🧭 Para onde vamos?'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Para onde vamos?'), findsOneWidget);
     });
   });
 }

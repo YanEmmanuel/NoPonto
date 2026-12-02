@@ -213,13 +213,17 @@ class _WhereToSheetState extends ConsumerState<WhereToSheet> {
                 padding: const EdgeInsets.fromLTRB(18, 14, 18, 10),
                 child: Row(
                   children: [
-                    Text(
-                      'Para onde vamos?',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
+                    Expanded(
+                      child: Text(
+                        'Para onde vamos?',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                              fontWeight: FontWeight.w800,
+                            ),
+                      ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 8),
                     // Seletor "Sair agora" vs horário customizado
                     ActionChip(
                       avatar: Icon(

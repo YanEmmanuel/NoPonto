@@ -8,63 +8,122 @@ class AppTypography {
   const AppTypography._();
 
   static TextTheme buildTextTheme(Brightness brightness) {
-    final baseColor =
-        brightness == Brightness.dark ? const Color(0xFFF8FAFC) : const Color(0xFF111315);
-    final secondaryColor =
-        brightness == Brightness.dark ? const Color(0xFFCBD5E1) : const Color(0xFF3E4650);
+    final baseColor = brightness == Brightness.dark
+        ? const Color(0xFFF8FAFC)
+        : const Color(0xFF111315);
+    final secondaryColor = brightness == Brightness.dark
+        ? const Color(0xFFCBD5E1)
+        : const Color(0xFF3E4650);
 
-    final bodyTheme = GoogleFonts.dmSansTextTheme().apply(
-      bodyColor: baseColor,
-      displayColor: baseColor,
-    );
+    TextStyle displayStyle({
+      required double fontSize,
+      required FontWeight fontWeight,
+      double? letterSpacing,
+      required Color color,
+      List<FontFeature>? fontFeatures,
+    }) {
+      try {
+        return GoogleFonts.plusJakartaSans(
+          fontSize: fontSize,
+          fontWeight: fontWeight,
+          letterSpacing: letterSpacing,
+          color: color,
+          fontFeatures: fontFeatures,
+        );
+      } catch (_) {
+        return TextStyle(
+          fontSize: fontSize,
+          fontWeight: fontWeight,
+          letterSpacing: letterSpacing,
+          color: color,
+          fontFeatures: fontFeatures,
+        );
+      }
+    }
 
-    return bodyTheme.copyWith(
-      headlineSmall: GoogleFonts.plusJakartaSans(
+    TextStyle bodyStyle({
+      required double fontSize,
+      required FontWeight fontWeight,
+      double? letterSpacing,
+      required Color color,
+    }) {
+      try {
+        return GoogleFonts.dmSans(
+          fontSize: fontSize,
+          fontWeight: fontWeight,
+          letterSpacing: letterSpacing,
+          color: color,
+        );
+      } catch (_) {
+        return TextStyle(
+          fontSize: fontSize,
+          fontWeight: fontWeight,
+          letterSpacing: letterSpacing,
+          color: color,
+        );
+      }
+    }
+
+    TextTheme baseTheme;
+    try {
+      baseTheme = GoogleFonts.dmSansTextTheme().apply(
+        bodyColor: baseColor,
+        displayColor: baseColor,
+      );
+    } catch (_) {
+      baseTheme = ThemeData(brightness: brightness).textTheme.apply(
+            bodyColor: baseColor,
+            displayColor: baseColor,
+          );
+    }
+
+    return baseTheme.copyWith(
+      headlineSmall: displayStyle(
         fontSize: 22,
         fontWeight: FontWeight.w800,
         letterSpacing: -0.5,
         color: baseColor,
       ),
-      titleLarge: GoogleFonts.plusJakartaSans(
+      titleLarge: displayStyle(
         fontSize: 19,
         fontWeight: FontWeight.w700,
         letterSpacing: -0.4,
         color: baseColor,
       ),
-      titleMedium: GoogleFonts.plusJakartaSans(
+      titleMedium: displayStyle(
         fontSize: 16,
         fontWeight: FontWeight.w700,
         letterSpacing: -0.25,
         color: baseColor,
       ),
-      titleSmall: GoogleFonts.plusJakartaSans(
+      titleSmall: displayStyle(
         fontSize: 14,
         fontWeight: FontWeight.w700,
         letterSpacing: -0.1,
         color: baseColor,
       ),
-      bodyLarge: GoogleFonts.dmSans(
+      bodyLarge: bodyStyle(
         fontSize: 15,
         fontWeight: FontWeight.w500,
         color: baseColor,
       ),
-      bodyMedium: GoogleFonts.dmSans(
+      bodyMedium: bodyStyle(
         fontSize: 14,
         fontWeight: FontWeight.w400,
         color: secondaryColor,
       ),
-      bodySmall: GoogleFonts.dmSans(
+      bodySmall: bodyStyle(
         fontSize: 12,
         fontWeight: FontWeight.w500,
         color: secondaryColor,
       ),
-      labelLarge: GoogleFonts.plusJakartaSans(
+      labelLarge: displayStyle(
         fontSize: 13,
         fontWeight: FontWeight.w700,
         color: baseColor,
         fontFeatures: const [FontFeature.tabularFigures()],
       ),
-      labelSmall: GoogleFonts.dmSans(
+      labelSmall: bodyStyle(
         fontSize: 11,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.7,

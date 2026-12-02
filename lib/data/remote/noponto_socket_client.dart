@@ -60,23 +60,27 @@ class NoPontoSocketClient {
     });
 
     socket.on('vehicles:update', (raw) {
-      if (raw is Map<String, dynamic>) {
-        _vehiclesController.add(VehiclesUpdateEvent.fromJson(raw));
-      } else if (raw is Map) {
-        _vehiclesController.add(
-          VehiclesUpdateEvent.fromJson(Map<String, dynamic>.from(raw)),
-        );
-      }
+      try {
+        if (raw is Map<String, dynamic>) {
+          _vehiclesController.add(VehiclesUpdateEvent.fromJson(raw));
+        } else if (raw is Map) {
+          _vehiclesController.add(
+            VehiclesUpdateEvent.fromJson(Map<String, dynamic>.from(raw)),
+          );
+        }
+      } catch (_) {}
     });
 
     socket.on('stop:presence', (raw) {
-      if (raw is Map<String, dynamic>) {
-        _presenceController.add(StopPresenceEvent.fromJson(raw));
-      } else if (raw is Map) {
-        _presenceController.add(
-          StopPresenceEvent.fromJson(Map<String, dynamic>.from(raw)),
-        );
-      }
+      try {
+        if (raw is Map<String, dynamic>) {
+          _presenceController.add(StopPresenceEvent.fromJson(raw));
+        } else if (raw is Map) {
+          _presenceController.add(
+            StopPresenceEvent.fromJson(Map<String, dynamic>.from(raw)),
+          );
+        }
+      } catch (_) {}
     });
 
     _socket = socket;

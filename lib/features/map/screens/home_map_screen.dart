@@ -136,7 +136,13 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
   void initState() {
     super.initState();
     _animationTicker = createTicker(_onAnimationTick);
-    _initLocation();
+    // Agenda inicialização de localização após o 1º frame para nunca modificar
+    // providers durante build/initState no boot do Android.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _initLocation();
+      }
+    });
   }
 
   @override

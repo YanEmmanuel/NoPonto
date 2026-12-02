@@ -12,7 +12,11 @@ class FavoritesNotifier extends StateNotifier<List<FavoriteItem>> {
   final TransitRepository _repo;
 
   Future<void> load() async {
-    state = await _repo.getFavorites();
+    try {
+      state = await _repo.getFavorites();
+    } catch (_) {
+      // Banco ainda inicializando ou indisponível: mantém lista segura vazia
+    }
   }
 
   bool isFavorite(FavoriteKind kind, String refCode) {

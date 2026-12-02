@@ -8,6 +8,9 @@ import 'features/map/screens/home_map_screen.dart';
 class NoPontoApp extends ConsumerWidget {
   const NoPontoApp({super.key});
 
+  static final ThemeData _lightTheme = AppTheme.light();
+  static final ThemeData _darkTheme = AppTheme.oledDark();
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
@@ -15,8 +18,8 @@ class NoPontoApp extends ConsumerWidget {
     return MaterialApp(
       title: 'NoPonto',
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light(),
-      darkTheme: AppTheme.oledDark(),
+      theme: _lightTheme,
+      darkTheme: _darkTheme,
       themeMode: themeMode,
       home: const HomeMapScreen(),
     );

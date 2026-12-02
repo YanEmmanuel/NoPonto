@@ -16,41 +16,56 @@ class LocalSqliteDatabase {
 
   final String? _customPath;
   Database? _db;
+  Future<Database>? _openingFuture;
 
-  Future<Database> get database async {
-    if (_db != null) return _db!;
-    final dbPath = _customPath ?? p.join(await getDatabasesPath(), 'noponto_cache.db');
-    _db = await openDatabase(
-      dbPath,
-      version: 2,
-      onCreate: (db, version) async {
-        await _createV1Tables(db);
-        await _upgradeV1ToV2(db);
-      },
-      onUpgrade: (db, oldVersion, newVersion) async {
-        if (oldVersion < 2) {
+  /// Singleton assíncrono com trava contra abertura concorrente (evita `table already exists`
+  /// e `SQLITE_BUSY` quando vários providers acessam o banco no primeiro boot do Android).
+  Future<Database> get database {
+    if (_db != null && _db!.isOpen) return Future.value(_db!);
+    return _openingFuture ??= _openDatabaseSafely();
+  }
+
+  Future<Database> _openDatabaseSafely() async {
+    try {
+      final dbPath =
+          _customPath ?? p.join(await getDatabasesPath(), 'noponto_cache.db');
+      final opened = await openDatabase(
+        dbPath,
+        version: 2,
+        onCreate: (db, version) async {
+          await _createV1Tables(db);
           await _upgradeV1ToV2(db);
-        }
-      },
-    );
-    return _db!;
+        },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          if (oldVersion < 2) {
+            await _upgradeV1ToV2(db);
+          }
+        },
+      );
+      _db = opened;
+      return opened;
+    } catch (e) {
+      _openingFuture = null;
+      rethrow;
+    }
   }
 
   Future<void> close() async {
+    _openingFuture = null;
     await _db?.close();
     _db = null;
   }
 
   Future<void> _createV1Tables(Database db) async {
     await db.execute('''
-      CREATE TABLE sync_meta (
+      CREATE TABLE IF NOT EXISTS sync_meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
       );
     ''');
 
     await db.execute('''
-      CREATE TABLE stops (
+      CREATE TABLE IF NOT EXISTS stops (
         code TEXT PRIMARY KEY,
         name TEXT NOT NULL,
         nickname TEXT,
@@ -60,10 +75,10 @@ class LocalSqliteDatabase {
       );
     ''');
     await db.execute(
-        'CREATE INDEX idx_local_stops_lat_lng ON stops (lat, lng);');
+        'CREATE INDEX IF NOT EXISTS idx_local_stops_lat_lng ON stops (lat, lng);');
 
     await db.execute('''
-      CREATE TABLE routes (
+      CREATE TABLE IF NOT EXISTS routes (
         code TEXT PRIMARY KEY,
         short_number TEXT NOT NULL,
         name TEXT NOT NULL,
@@ -73,10 +88,10 @@ class LocalSqliteDatabase {
       );
     ''');
     await db.execute(
-        'CREATE INDEX idx_local_routes_short ON routes (short_number);');
+        'CREATE INDEX IF NOT EXISTS idx_local_routes_short ON routes (short_number);');
 
     await db.execute('''
-      CREATE TABLE route_stops (
+      CREATE TABLE IF NOT EXISTS route_stops (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         route_code TEXT NOT NULL,
         stop_code TEXT NOT NULL,
@@ -86,12 +101,12 @@ class LocalSqliteDatabase {
       );
     ''');
     await db.execute(
-        'CREATE INDEX idx_local_rs_route ON route_stops (route_code, distance_meters);');
+        'CREATE INDEX IF NOT EXISTS idx_local_rs_route ON route_stops (route_code, distance_meters);');
     await db.execute(
-        'CREATE INDEX idx_local_rs_stop ON route_stops (stop_code);');
+        'CREATE INDEX IF NOT EXISTS idx_local_rs_stop ON route_stops (stop_code);');
 
     await db.execute('''
-      CREATE TABLE route_schedules (
+      CREATE TABLE IF NOT EXISTS route_schedules (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         route_code TEXT NOT NULL,
         company TEXT NOT NULL,
@@ -99,7 +114,7 @@ class LocalSqliteDatabase {
       );
     ''');
     await db.execute(
-        'CREATE INDEX idx_local_sched_route ON route_schedules (route_code, departure_time);');
+        'CREATE INDEX IF NOT EXISTS idx_local_sched_route ON route_schedules (route_code, departure_time);');
   }
 
   Future<void> _upgradeV1ToV2(Database db) async {

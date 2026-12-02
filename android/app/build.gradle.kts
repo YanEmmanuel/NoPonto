@@ -21,12 +21,15 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        multiDexEnabled = true
     }
 
     buildTypes {
         release {
-            // Usa debug signing por padrão caso ainda não haja keystore de produção configurada,
-            // garantindo que o APK gerado pelo GitHub Releases seja instalável imediatamente.
+            // Desativa R8/shrinking para evitar remoção de classes usadas via reflection
+            // por plugins (flutter_local_notifications, geolocator, sqflite, home_widget).
+            isMinifyEnabled = false
+            isShrinkResources = false
             signingConfig = signingConfigs.getByName("debug")
         }
     }

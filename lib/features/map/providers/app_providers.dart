@@ -75,10 +75,14 @@ final liveClockProvider = StreamProvider<DateTime>((ref) {
 // -----------------------------------------------------------------------------
 
 final initialSyncProvider = FutureProvider<SyncResult>((ref) async {
-  final repo = ref.watch(transitRepositoryProvider);
-  final result = await repo.syncStaticBundle();
-  await ref.read(mapStateProvider.notifier).refreshNearbyStops();
-  return result;
+  try {
+    final repo = ref.watch(transitRepositoryProvider);
+    final result = await repo.syncStaticBundle();
+    await ref.read(mapStateProvider.notifier).refreshNearbyStops();
+    return result;
+  } catch (_) {
+    return const SyncResult(updated: false, offlineFallback: true);
+  }
 });
 
 // -----------------------------------------------------------------------------
@@ -203,56 +207,66 @@ class MapStateNotifier extends StateNotifier<MapUiState> {
     required double minLng,
     required double maxLng,
   }) async {
-    final stops = await _repo.getStopsInViewportOffline(
-      minLat: minLat,
-      maxLat: maxLat,
-      minLng: minLng,
-      maxLng: maxLng,
-    );
-    if (stops.isNotEmpty) {
-      state = state.copyWith(viewportStops: stops);
+    try {
+      final stops = await _repo.getStopsInViewportOffline(
+        minLat: minLat,
+        maxLat: maxLat,
+        minLng: minLng,
+        maxLng: maxLng,
+      );
+      if (mounted && stops.isNotEmpty) {
+        state = state.copyWith(viewportStops: stops);
+      }
+    } catch (_) {
+      // Ignora erro transitório de leitura offline
     }
   }
 
   Future<void> refreshNearbyStops() async {
-    final offlineStops = await _repo.getNearbyStopsOffline(
-      lat: state.userLat,
-      lng: state.userLng,
-    );
-    if (offlineStops.isNotEmpty) {
-      state = state.copyWith(
-        nearbyStops: offlineStops,
-        selectedStop: state.selectedStop ?? offlineStops.first,
+    try {
+      final offlineStops = await _repo.getNearbyStopsOffline(
+        lat: state.userLat,
+        lng: state.userLng,
       );
-    }
-
-    final onlineStops = await _repo.fetchNearbyStopsOnline(
-      lat: state.userLat,
-      lng: state.userLng,
-    );
-    if (onlineStops.isNotEmpty) {
-      final keptSelected = state.selectedStop != null
-          ? onlineStops.firstWhere(
-              (s) => s.code == state.selectedStop!.code,
-              orElse: () => onlineStops.first,
-            )
-          : onlineStops.first;
-      state = state.copyWith(
-        nearbyStops: onlineStops,
-        selectedStop: keptSelected,
-      );
-      await HomeWidgetUpdater.syncFavoriteStopToWidget(keptSelected);
-
-      // Carrega horários oficiais e status da frota da parada mais próxima automaticamente
-      final detailed = await _repo.getStopDetails(keptSelected.code);
-      if (detailed != null && state.selectedStop?.code == keptSelected.code) {
-        final enriched = detailed.copyWith(
-          walkingDistanceMeters: keptSelected.walkingDistanceMeters,
+      if (mounted && offlineStops.isNotEmpty) {
+        state = state.copyWith(
+          nearbyStops: offlineStops,
+          selectedStop: state.selectedStop ?? offlineStops.first,
         );
-        state = state.copyWith(selectedStop: enriched);
-        await HomeWidgetUpdater.syncFavoriteStopToWidget(enriched);
       }
-    }
+    } catch (_) {}
+
+    try {
+      final onlineStops = await _repo.fetchNearbyStopsOnline(
+        lat: state.userLat,
+        lng: state.userLng,
+      );
+      if (mounted && onlineStops.isNotEmpty) {
+        final keptSelected = state.selectedStop != null
+            ? onlineStops.firstWhere(
+                (s) => s.code == state.selectedStop!.code,
+                orElse: () => onlineStops.first,
+              )
+            : onlineStops.first;
+        state = state.copyWith(
+          nearbyStops: onlineStops,
+          selectedStop: keptSelected,
+        );
+        await HomeWidgetUpdater.syncFavoriteStopToWidget(keptSelected);
+
+        // Carrega horários oficiais e status da frota da parada mais próxima automaticamente
+        final detailed = await _repo.getStopDetails(keptSelected.code);
+        if (mounted &&
+            detailed != null &&
+            state.selectedStop?.code == keptSelected.code) {
+          final enriched = detailed.copyWith(
+            walkingDistanceMeters: keptSelected.walkingDistanceMeters,
+          );
+          state = state.copyWith(selectedStop: enriched);
+          await HomeWidgetUpdater.syncFavoriteStopToWidget(enriched);
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> selectStop(TransitStop stop) async {

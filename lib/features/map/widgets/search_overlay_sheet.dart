@@ -40,7 +40,11 @@ class _SearchOverlaySheetState extends ConsumerState<SearchOverlaySheet> {
   void initState() {
     super.initState();
     _controller = TextEditingController(text: widget.initialQuery);
-    _runSearch(widget.initialQuery);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _runSearch(widget.initialQuery);
+      }
+    });
   }
 
   @override
@@ -58,15 +62,21 @@ class _SearchOverlaySheetState extends ConsumerState<SearchOverlaySheet> {
   }
 
   Future<void> _runSearch(String query) async {
-    setState(() => _loading = true);
-    final repo = ref.read(transitRepositoryProvider);
-    final result = await repo.searchAll(query);
     if (!mounted) return;
-    setState(() {
-      _routes = result.routes;
-      _stops = result.stops;
-      _loading = false;
-    });
+    setState(() => _loading = true);
+    try {
+      final repo = ref.read(transitRepositoryProvider);
+      final result = await repo.searchAll(query);
+      if (!mounted) return;
+      setState(() {
+        _routes = result.routes;
+        _stops = result.stops;
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loading = false);
+    }
   }
 
   @override

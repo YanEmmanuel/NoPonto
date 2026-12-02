@@ -82,6 +82,10 @@ class FloatingSearchBar extends ConsumerWidget {
                                     width: 32,
                                     height: 32,
                                     fit: BoxFit.cover,
+                                    errorBuilder: (_, __, ___) => const Icon(
+                                      Icons.directions_bus_rounded,
+                                      size: 18,
+                                    ),
                                   ),
                                 ),
                               const SizedBox(width: 12),
