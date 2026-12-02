@@ -24,8 +24,8 @@ class NoPontoApiClient {
             Dio(
               BaseOptions(
                 baseUrl: AppConfig.apiBaseUrl,
-                connectTimeout: const Duration(seconds: 10),
-                receiveTimeout: const Duration(seconds: 25),
+                connectTimeout: const Duration(seconds: 6),
+                receiveTimeout: const Duration(seconds: 20),
                 headers: const {'Accept': 'application/json'},
               ),
             );

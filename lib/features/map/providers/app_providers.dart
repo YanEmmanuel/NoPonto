@@ -78,7 +78,16 @@ final initialSyncProvider = FutureProvider<SyncResult>((ref) async {
   try {
     final repo = ref.watch(transitRepositoryProvider);
     final result = await repo.syncStaticBundle();
-    await ref.read(mapStateProvider.notifier).refreshNearbyStops();
+    final notifier = ref.read(mapStateProvider.notifier);
+    if (ref.read(mapStateProvider).viewportStops.isEmpty) {
+      await notifier.refreshViewportStops(
+        minLat: -7.18,
+        maxLat: -7.08,
+        minLng: -34.92,
+        maxLng: -34.82,
+      );
+    }
+    await notifier.refreshNearbyStops();
     return result;
   } catch (_) {
     return const SyncResult(updated: false, offlineFallback: true);

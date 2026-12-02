@@ -1,4 +1,10 @@
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
 import '../local/local_sqlite_database.dart';
+import '../models/sync_bundle.dart';
 import '../models/city_config.dart';
 import '../models/favorite_item.dart';
 import '../models/live_vehicle.dart';
@@ -32,7 +38,21 @@ class TransitRepository {
   final NoPontoApiClient apiClient;
   final NoPontoSocketClient socketClient;
 
+  /// Na primeira abertura, carrega o pacote de paradas/linhas embutido no app
+  /// para que mapa e busca funcionem na hora, mesmo sem internet ou com a API fora.
+  Future<void> _seedFromAssetIfEmpty() async {
+    try {
+      if (await localDb.getSyncedVersion() != null) return;
+      final raw = await rootBundle.loadString('assets/seed/bundle.json');
+      final json = await compute(_decodeJsonMap, raw);
+      await localDb.saveBundle(SyncBundle.fromJson(json));
+    } catch (e) {
+      debugPrint('NoPonto seed falhou: $e');
+    }
+  }
+
   Future<SyncResult> syncStaticBundle() async {
+    await _seedFromAssetIfEmpty();
     final currentVersion = await localDb.getSyncedVersion();
     try {
       final bundle = await apiClient.fetchStaticBundle(
@@ -276,3 +296,6 @@ class TransitRepository {
       socketClient.stopPresenceStream;
   Stream<bool> get socketConnectionStream => socketClient.connectionStream;
 }
+
+Map<String, dynamic> _decodeJsonMap(String raw) =>
+    jsonDecode(raw) as Map<String, dynamic>;
