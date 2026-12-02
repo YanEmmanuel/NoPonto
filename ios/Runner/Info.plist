@@ -7,7 +7,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>Noponto</string>
+	<string>NoPonto</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -26,6 +26,18 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>O NoPonto precisa da sua localização para encontrar paradas próximas, mostrar sua posição no mapa e avisar quando o ônibus estiver chegando.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>O NoPonto usa sua localização durante a viagem para acompanhar o trajeto e disparar o alarme de desembarque.</string>
+	<key>NSLocationAlwaysUsageDescription</key>
+	<string>O NoPonto usa sua localização durante a viagem para acompanhar o trajeto e disparar o alarme de desembarque.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>location</string>
+	</array>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

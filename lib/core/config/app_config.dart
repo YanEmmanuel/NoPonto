@@ -3,8 +3,8 @@ import 'package:flutter/foundation.dart';
 class AppConfig {
   const AppConfig._();
 
-  static const String appVersion = '0.4.3';
-  static const String appBuildNumber = '12';
+  static const String appVersion = '0.4.4';
+  static const String appBuildNumber = '13';
   static const String githubOwner = 'YanEmmanuel';
   static const String githubRepo = 'NoPonto';
   static const String githubLatestReleaseUrl =

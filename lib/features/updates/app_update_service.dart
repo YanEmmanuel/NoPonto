@@ -1,4 +1,5 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -35,7 +36,10 @@ class ReleaseInfo {
     return '${mb.toStringAsFixed(1).replaceAll('.', ',')} MB';
   }
 
-  factory ReleaseInfo.fromGitHubJson(Map<String, dynamic> json) {
+  factory ReleaseInfo.fromGitHubJson(
+    Map<String, dynamic> json, {
+    TargetPlatform? platform,
+  }) {
     final tagName = (json['tag_name'] as String? ?? '').trim();
     final version = AppChangelog.normalizeVersion(tagName);
     final name = (json['name'] as String? ?? '').trim();
@@ -43,6 +47,10 @@ class ReleaseInfo {
     final htmlUrl =
         (json['html_url'] as String? ?? AppConfig.githubReleasesPageUrl).trim();
     final publishedRaw = json['published_at'] as String?;
+
+    final resolvedPlatform = platform ?? defaultTargetPlatform;
+    final preferredExtension =
+        !kIsWeb && resolvedPlatform == TargetPlatform.iOS ? '.ipa' : '.apk';
 
     String downloadUrl = htmlUrl;
     String? assetName;
@@ -54,7 +62,7 @@ class ReleaseInfo {
       final candidateName = (rawAsset['name'] as String? ?? '').trim();
       final candidateUrl =
           (rawAsset['browser_download_url'] as String? ?? '').trim();
-      if (candidateName.toLowerCase().endsWith('.apk') &&
+      if (candidateName.toLowerCase().endsWith(preferredExtension) &&
           candidateUrl.isNotEmpty) {
         downloadUrl = candidateUrl;
         assetName = candidateName;

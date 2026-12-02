@@ -17,6 +17,18 @@ class AppChangelog {
 
   static const List<VersionChangelog> history = [
     VersionChangelog(
+      version: '0.4.4',
+      releaseTitle: 'Agora também no iPhone (iOS)',
+      features: [
+        'Versão pra iPhone (.ipa) gerada automaticamente nas Releases junto com o APK do Android.',
+        'Notificações de chegada e alarme vibratório configurados nativamente pro iOS.',
+      ],
+      fixes: [
+        'Permissões de GPS em primeiro e segundo plano ajustadas pro iPhone.',
+        'Verificador de atualização agora puxa automaticamente o arquivo certo pra cada sistema (.apk ou .ipa).',
+      ],
+    ),
+    VersionChangelog(
       version: '0.4.3',
       releaseTitle: 'Mapa vetorizado, atualização direto no app e espera estilo Uber',
       features: [

@@ -42,11 +42,17 @@ class AlightingAlarmService {
     try {
       const androidSettings =
           AndroidInitializationSettings('@mipmap/ic_launcher');
+      const darwinSettings = DarwinInitializationSettings(
+        requestAlertPermission: false,
+        requestBadgePermission: false,
+        requestSoundPermission: false,
+      );
       const linuxSettings = LinuxInitializationSettings(
         defaultActionName: 'Abrir NoPonto',
       );
       const settings = InitializationSettings(
         android: androidSettings,
+        iOS: darwinSettings,
         linux: linuxSettings,
       );
       await _plugin.initialize(settings);
@@ -55,13 +61,27 @@ class AlightingAlarmService {
   }
 
   Future<void> requestNotificationPermission() async {
-    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    if (kIsWeb) return;
+    if (defaultTargetPlatform != TargetPlatform.android &&
+        defaultTargetPlatform != TargetPlatform.iOS) {
+      return;
+    }
     await ensureInitialized();
     if (!_initialized) return;
     try {
-      final androidImpl = _plugin.resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin>();
-      await androidImpl?.requestNotificationsPermission();
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        final androidImpl = _plugin.resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+        await androidImpl?.requestNotificationsPermission();
+      } else if (defaultTargetPlatform == TargetPlatform.iOS) {
+        final iosImpl = _plugin.resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin>();
+        await iosImpl?.requestPermissions(
+          alert: true,
+          badge: true,
+          sound: true,
+        );
+      }
     } catch (_) {}
   }
 
@@ -145,6 +165,12 @@ class AlightingAlarmService {
             audioAttributesUsage: AudioAttributesUsage.alarm,
             playSound: true,
           ),
+          iOS: const DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+            interruptionLevel: InterruptionLevel.timeSensitive,
+          ),
           linux: const LinuxNotificationDetails(
             urgency: LinuxNotificationUrgency.critical,
           ),
@@ -196,6 +222,12 @@ class AlightingAlarmService {
             audioAttributesUsage: AudioAttributesUsage.alarm,
             playSound: true,
           ),
+          iOS: const DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+            interruptionLevel: InterruptionLevel.active,
+          ),
           linux: const LinuxNotificationDetails(
             urgency: LinuxNotificationUrgency.normal,
           ),
@@ -243,6 +275,12 @@ class AlightingAlarmService {
             vibrationPattern: _strongAlarmVibration,
             audioAttributesUsage: AudioAttributesUsage.alarm,
             playSound: true,
+          ),
+          iOS: const DarwinNotificationDetails(
+            presentAlert: true,
+            presentBadge: true,
+            presentSound: true,
+            interruptionLevel: InterruptionLevel.timeSensitive,
           ),
           linux: const LinuxNotificationDetails(
             urgency: LinuxNotificationUrgency.critical,

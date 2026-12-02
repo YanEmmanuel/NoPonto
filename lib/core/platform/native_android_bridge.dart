@@ -17,6 +17,11 @@ class NativeAndroidBridge {
   static bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+  static bool get _supportsVibration =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   static Future<ApkInstallResult> installApk(String filePath) async {
     if (!_isAndroid) return ApkInstallResult.unsupported;
     try {
@@ -37,7 +42,7 @@ class NativeAndroidBridge {
   static Future<void> vibrateAlarm({
     List<int> pattern = const [0, 500, 220, 500, 220, 750],
   }) async {
-    if (!_isAndroid) return;
+    if (!_supportsVibration) return;
     try {
       await _channel.invokeMethod<bool>(
         'vibrateAlarm',

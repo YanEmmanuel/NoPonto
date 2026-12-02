@@ -293,7 +293,9 @@ class _UpdateAvailableDialogState extends State<_UpdateAvailableDialog> {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Atualize direto por aqui, sem abrir o navegador.',
+                          !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
+                              ? 'Baixe o novo IPA nas Releases para atualizar no iPhone.'
+                              : 'Atualize direto por aqui, sem abrir o navegador.',
                           style: TextStyle(
                             fontSize: 12.5,
                             color: np.mutedText,

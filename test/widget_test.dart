@@ -186,12 +186,12 @@ void main() {
       expect(isNewerVersion('invalid', '0.4.0'), isFalse);
     });
 
-    test('parses GitHub release payload and picks APK download URL', () {
-      final release = ReleaseInfo.fromGitHubJson({
-        'tag_name': 'v0.4.1',
-        'name': 'NoPonto v0.4.1',
-        'body': '- Bug fixes\n- Faster map',
-        'html_url': 'https://github.com/YanEmmanuel/NoPonto/releases/tag/v0.4.1',
+    test('parses GitHub release payload and picks platform asset URL', () {
+      final payload = {
+        'tag_name': 'v0.4.4',
+        'name': 'NoPonto v0.4.4',
+        'body': '- Bug fixes\n- iOS support',
+        'html_url': 'https://github.com/YanEmmanuel/NoPonto/releases/tag/v0.4.4',
         'assets': [
           {
             'name': 'checksums.txt',
@@ -199,23 +199,42 @@ void main() {
             'size': 256,
           },
           {
-            'name': 'NoPonto-v0.4.1-android.apk',
+            'name': 'NoPonto-v0.4.4-android.apk',
             'browser_download_url':
-                'https://github.com/YanEmmanuel/NoPonto/releases/download/v0.4.1/NoPonto-v0.4.1-android.apk',
+                'https://github.com/YanEmmanuel/NoPonto/releases/download/v0.4.4/NoPonto-v0.4.4-android.apk',
             'size': 26214400,
           },
+          {
+            'name': 'NoPonto-v0.4.4-ios-unsigned.ipa',
+            'browser_download_url':
+                'https://github.com/YanEmmanuel/NoPonto/releases/download/v0.4.4/NoPonto-v0.4.4-ios-unsigned.ipa',
+            'size': 31457280,
+          },
         ],
-      });
+      };
 
-      expect(release.version, '0.4.1');
-      expect(release.assetName, 'NoPonto-v0.4.1-android.apk');
-      expect(release.downloadUrl, endsWith('.apk'));
-      expect(release.formattedAssetSize, '25,0 MB');
+      final androidRelease = ReleaseInfo.fromGitHubJson(
+        payload,
+        platform: TargetPlatform.android,
+      );
+      expect(androidRelease.version, '0.4.4');
+      expect(androidRelease.assetName, 'NoPonto-v0.4.4-android.apk');
+      expect(androidRelease.downloadUrl, endsWith('.apk'));
+      expect(androidRelease.formattedAssetSize, '25,0 MB');
+
+      final iosRelease = ReleaseInfo.fromGitHubJson(
+        payload,
+        platform: TargetPlatform.iOS,
+      );
+      expect(iosRelease.version, '0.4.4');
+      expect(iosRelease.assetName, 'NoPonto-v0.4.4-ios-unsigned.ipa');
+      expect(iosRelease.downloadUrl, endsWith('.ipa'));
+      expect(iosRelease.formattedAssetSize, '30,0 MB');
     });
 
     test('resolves bundled changelog entry for current version', () {
-      final entry = AppChangelog.forVersion('v0.4.3+12');
-      expect(entry.version, '0.4.3');
+      final entry = AppChangelog.forVersion('v0.4.4+13');
+      expect(entry.version, '0.4.4');
       expect(entry.features, isNotEmpty);
       expect(entry.fixes, isNotEmpty);
     });
