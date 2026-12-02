@@ -55,8 +55,8 @@ jobs:
           cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
           def GOOGLE_MAVEN_CENTRAL = "https://maven-central.storage-download.googleapis.com/maven2/"
 
-          def rewriteRepos = { RepositoryHandler repos ->
-              repos.each { repo ->
+          def rewriteOnly = { RepositoryHandler repos ->
+              repos.all { repo ->
                   if (repo instanceof MavenArtifactRepository) {
                       def u = repo.url.toString()
                       if (u.startsWith("https://repo.maven.apache.org/maven2") ||
@@ -65,26 +65,16 @@ jobs:
                       }
                   }
               }
-              if (repos.findByName("GoogleMavenCentralMirror") == null) {
-                  def mirror = repos.maven {
-                      name = "GoogleMavenCentralMirror"
-                      url = GOOGLE_MAVEN_CENTRAL
-                  }
-                  repos.remove(mirror)
-                  repos.addFirst(mirror)
-              }
           }
 
           gradle.settingsEvaluated { settings ->
-              rewriteRepos(settings.pluginManagement.repositories)
-              rewriteRepos(settings.dependencyResolutionManagement.repositories)
+              rewriteOnly(settings.pluginManagement.repositories)
+              rewriteOnly(settings.dependencyResolutionManagement.repositories)
           }
 
-          gradle.projectsLoaded { g ->
-              g.rootProject.allprojects { proj ->
-                  rewriteRepos(proj.buildscript.repositories)
-                  rewriteRepos(proj.repositories)
-              }
+          allprojects {
+              rewriteOnly(buildscript.repositories)
+              rewriteOnly(repositories)
           }
           EOF
 
