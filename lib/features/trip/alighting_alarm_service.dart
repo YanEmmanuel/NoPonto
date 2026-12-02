@@ -2,20 +2,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
-/// Regra pura do Alerta de Desembarque (Modo Soneca):
-/// dispara uma única vez quando faltam <= 2 paradas OU <= 400 metros pela via.
 bool shouldTriggerAlightingAlarm({
   required int? stopsRemaining,
   required double? remainingMeters,
   required bool alreadyTriggered,
+  int stopThreshold = 2,
 }) {
   if (alreadyTriggered) return false;
-  final nearByStops = stopsRemaining != null && stopsRemaining <= 2;
-  final nearByMeters = remainingMeters != null && remainingMeters <= 400.0;
+  final clampedStops = stopThreshold.clamp(1, 3);
+  final distanceThreshold = clampedStops * 200.0;
+  final nearByStops = stopsRemaining != null && stopsRemaining <= clampedStops;
+  final nearByMeters =
+      remainingMeters != null && remainingMeters <= distanceThreshold;
   return nearByStops || nearByMeters;
 }
 
-/// Serviço de notificações e alarme de desembarque (Android + Linux desktop).
 class AlightingAlarmService {
   AlightingAlarmService() : _plugin = FlutterLocalNotificationsPlugin();
 
@@ -39,12 +40,9 @@ class AlightingAlarmService {
       );
       await _plugin.initialize(settings);
       _initialized = true;
-    } catch (_) {
-      // Ambientes de teste / headless ignoram plugin nativo
-    }
+    } catch (_) {}
   }
 
-  /// Atualiza a notificação fixa em andamento (cronômetro de integração + paradas restantes).
   Future<void> showOngoingTripNotification({
     required String routeShortNumber,
     required String destinationName,
@@ -82,7 +80,6 @@ class AlightingAlarmService {
     } catch (_) {}
   }
 
-  /// Dispara alarme sonoro/vibratório de desembarque (Modo Soneca / Fone de Ouvido).
   Future<void> triggerAlightingAlarm({
     required String routeShortNumber,
     required String destinationName,

@@ -9,10 +9,9 @@ import '../../../data/models/favorite_item.dart';
 import '../../../data/models/transit_route.dart';
 import '../../../data/models/transit_stop.dart';
 import '../../favorites/favorite_editor_sheet.dart';
+import '../../settings/app_preferences_provider.dart';
 import '../providers/app_providers.dart';
 
-/// Busca direta por número de linha (510, 1500), bairro/terminal (Manaíra, Parque do Sol)
-/// ou código de parada (P1582). Segure um item para salvar nos favoritos.
 class SearchOverlaySheet extends ConsumerStatefulWidget {
   const SearchOverlaySheet({
     super.key,
@@ -79,11 +78,23 @@ class _SearchOverlaySheetState extends ConsumerState<SearchOverlaySheet> {
     }
   }
 
+  void _applyRecentQuery(String query) {
+    _controller.text = query;
+    _controller.selection = TextSelection.collapsed(offset: query.length);
+    setState(() {});
+    _runSearch(query);
+  }
+
   @override
   Widget build(BuildContext context) {
     final np = context.npColors;
     final cs = Theme.of(context).colorScheme;
     final screenWidth = MediaQuery.of(context).size.width;
+    final recentSearches = ref.watch(
+      appPreferencesProvider.select((prefs) => prefs.recentSearches),
+    );
+    final showRecents =
+        _controller.text.trim().isEmpty && recentSearches.isNotEmpty;
 
     return Center(
       child: ConstrainedBox(
@@ -141,7 +152,8 @@ class _SearchOverlaySheetState extends ConsumerState<SearchOverlaySheet> {
                       vertical: 14,
                     ),
                     border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+                      borderRadius:
+                          BorderRadius.circular(AppSpacing.radiusPill),
                       borderSide: BorderSide.none,
                     ),
                   ),
@@ -157,6 +169,63 @@ class _SearchOverlaySheetState extends ConsumerState<SearchOverlaySheet> {
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
                   children: [
+                    if (showRecents) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 2, 4, 6),
+                        child: Row(
+                          children: [
+                            Text(
+                              'BUSCAS RECENTES',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.9,
+                                color: np.mutedText,
+                              ),
+                            ),
+                            const Spacer(),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                              ),
+                              onPressed: () => ref
+                                  .read(appPreferencesProvider.notifier)
+                                  .clearRecentSearches(),
+                              child: const Text(
+                                'Limpar',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: recentSearches
+                            .map(
+                              (item) => InputChip(
+                                avatar: Icon(
+                                  Icons.history_rounded,
+                                  size: 16,
+                                  color: np.mutedText,
+                                ),
+                                label: Text(item),
+                                backgroundColor: np.cardSurface,
+                                side: BorderSide.none,
+                                onPressed: () => _applyRecentQuery(item),
+                                onDeleted: () => ref
+                                    .read(appPreferencesProvider.notifier)
+                                    .removeRecentSearch(item),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                     if (_routes.isNotEmpty) ...[
                       Padding(
                         padding: const EdgeInsets.fromLTRB(4, 6, 4, 8),
@@ -181,6 +250,13 @@ class _SearchOverlaySheetState extends ConsumerState<SearchOverlaySheet> {
                               borderRadius:
                                   BorderRadius.circular(AppSpacing.radiusCard),
                               onTap: () {
+                                final queryToSave =
+                                    _controller.text.trim().isNotEmpty
+                                        ? _controller.text.trim()
+                                        : route.shortNumber;
+                                ref
+                                    .read(appPreferencesProvider.notifier)
+                                    .addRecentSearch(queryToSave);
                                 Navigator.of(context).pop();
                                 widget.onRouteSelected(route.code);
                               },
@@ -291,6 +367,13 @@ class _SearchOverlaySheetState extends ConsumerState<SearchOverlaySheet> {
                               borderRadius:
                                   BorderRadius.circular(AppSpacing.radiusCard),
                               onTap: () {
+                                final queryToSave =
+                                    _controller.text.trim().isNotEmpty
+                                        ? _controller.text.trim()
+                                        : stop.name;
+                                ref
+                                    .read(appPreferencesProvider.notifier)
+                                    .addRecentSearch(queryToSave);
                                 Navigator.of(context).pop();
                                 widget.onStopSelected(stop);
                               },

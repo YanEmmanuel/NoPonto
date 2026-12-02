@@ -6,12 +6,12 @@ import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_spacing.dart';
+import '../../../data/models/favorite_item.dart';
 import '../../../data/models/planned_route.dart';
+import '../../favorites/favorites_provider.dart';
 import '../../map/providers/app_providers.dart';
 import '../routing_provider.dart';
 
-/// Tela estilo Uber "Para onde vamos?" com origem, destino, seletor de horário,
-/// autocomplete via Photon/Nominatim + paradas locais, e "Definir local no mapa".
 class WhereToSheet extends ConsumerStatefulWidget {
   const WhereToSheet({super.key});
 
@@ -77,7 +77,6 @@ class _WhereToSheetState extends ConsumerState<WhereToSheet> {
     );
     _destCtrl = TextEditingController(text: st.destination?.title ?? '');
 
-    // Garante origem padrão APÓS o primeiro frame (evita modificar provider durante build/initState)
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       ref.read(routingProvider.notifier).ensureDefaultOrigin();
@@ -153,6 +152,47 @@ class _WhereToSheetState extends ConsumerState<WhereToSheet> {
     }
   }
 
+  Future<void> _selectFavoriteStop(FavoriteItem favorite) async {
+    final stop = await ref
+        .read(transitRepositoryProvider)
+        .getStopDetails(favorite.refCode);
+    if (!mounted || stop == null) return;
+    await _selectPlace(
+      PlaceSuggestion(
+        id: 'stop:${stop.code}',
+        title: favorite.label,
+        subtitle: stop.address,
+        lat: stop.lat,
+        lng: stop.lng,
+        source: 'stop',
+      ),
+    );
+  }
+
+  void _swapLocations() {
+    final notifier = ref.read(routingProvider.notifier);
+    final current = ref.read(routingProvider);
+    if (current.origin == null || current.destination == null) return;
+    notifier.swapOriginAndDestination();
+    final updated = ref.read(routingProvider);
+    _originCtrl.text = updated.origin?.title ?? '';
+    _destCtrl.text = updated.destination?.title ?? '';
+    setState(() {});
+  }
+
+  void _useCurrentLocationForOrigin() {
+    final notifier = ref.read(routingProvider.notifier);
+    notifier.resetOriginToCurrentLocation();
+    _originCtrl.text = 'Minha localização atual';
+    setState(() {
+      _editingOrigin = false;
+      _suggestions = const [];
+    });
+    if (ref.read(routingProvider).destination == null) {
+      _destFocus.requestFocus();
+    }
+  }
+
   Future<void> _pickDepartureTime() async {
     final current = ref.read(routingProvider).departureTime;
     final initial = TimeOfDay.fromDateTime(current ?? DateTime.now());
@@ -181,9 +221,14 @@ class _WhereToSheetState extends ConsumerState<WhereToSheet> {
     final np = context.npColors;
     final cs = Theme.of(context).colorScheme;
     final routing = ref.watch(routingProvider);
+    final favoriteStops = ref
+        .watch(favoritesProvider)
+        .where((f) => f.kind == FavoriteKind.stop)
+        .toList();
     final screenWidth = MediaQuery.of(context).size.width;
     final itemsToShow =
         _suggestions.isNotEmpty ? _suggestions : _popularJpaPlaces;
+    final canSwap = routing.origin != null && routing.destination != null;
 
     return Center(
       child: ConstrainedBox(
@@ -224,7 +269,6 @@ class _WhereToSheetState extends ConsumerState<WhereToSheet> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // Seletor "Sair agora" vs horário customizado
                     ActionChip(
                       avatar: Icon(
                         Icons.schedule_rounded,
@@ -252,8 +296,6 @@ class _WhereToSheetState extends ConsumerState<WhereToSheet> {
                   ],
                 ),
               ),
-
-              // Bloco Origem + Destino conectados (estilo Uber)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Container(
@@ -329,7 +371,8 @@ class _WhereToSheetState extends ConsumerState<WhereToSheet> {
                               ),
                               decoration: InputDecoration(
                                 isDense: true,
-                                hintText: 'Destino (shopping, bairro, rua, parada)',
+                                hintText:
+                                    'Destino (shopping, bairro, rua, parada)',
                                 filled: true,
                                 fillColor: np.sheetSurface,
                                 contentPadding: const EdgeInsets.symmetric(
@@ -345,76 +388,159 @@ class _WhereToSheetState extends ConsumerState<WhereToSheet> {
                           ],
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      IconButton.filledTonal(
+                        tooltip: 'Inverter origem e destino',
+                        style: IconButton.styleFrom(
+                          backgroundColor: np.sheetSurface,
+                        ),
+                        icon: Icon(
+                          Icons.swap_vert_rounded,
+                          size: 20,
+                          color: canSwap ? np.transitBlue : np.mutedText,
+                        ),
+                        onPressed: canSwap ? _swapLocations : null,
+                      ),
                     ],
                   ),
                 ),
               ),
-
-              // Botão "Definir local no mapa"
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-                child: Material(
-                  color: np.transitBlueContainer,
-                  borderRadius: BorderRadius.circular(AppSpacing.radiusButton),
-                  child: InkWell(
-                    borderRadius:
-                        BorderRadius.circular(AppSpacing.radiusButton),
-                    onTap: () {
-                      Navigator.of(context).pop();
-                      ref.read(routingProvider.notifier).startMapPicking(
-                            _editingOrigin
-                                ? MapPickTarget.origin
-                                : MapPickTarget.destination,
-                          );
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 11,
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.add_location_alt_rounded,
-                            size: 20,
-                            color: np.transitBlue,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              _editingOrigin
-                                  ? 'Definir origem diretamente no mapa'
-                                  : 'Definir destino diretamente no mapa',
-                              style: TextStyle(
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w700,
-                                color: np.transitBlue,
+                child: Column(
+                  children: [
+                    if (_editingOrigin)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Material(
+                          color: np.liveGreenContainer,
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusButton),
+                          child: InkWell(
+                            borderRadius:
+                                BorderRadius.circular(AppSpacing.radiusButton),
+                            onTap: _useCurrentLocationForOrigin,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 10,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.my_location_rounded,
+                                    size: 19,
+                                    color: np.liveGreen,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      'Usar minha localização atual',
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: np.liveGreen,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
-                          Icon(
-                            Icons.chevron_right_rounded,
-                            color: np.transitBlue,
-                            size: 20,
+                        ),
+                      ),
+                    Material(
+                      color: np.transitBlueContainer,
+                      borderRadius:
+                          BorderRadius.circular(AppSpacing.radiusButton),
+                      child: InkWell(
+                        borderRadius:
+                            BorderRadius.circular(AppSpacing.radiusButton),
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          ref.read(routingProvider.notifier).startMapPicking(
+                                _editingOrigin
+                                    ? MapPickTarget.origin
+                                    : MapPickTarget.destination,
+                              );
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
                           ),
-                        ],
+                          child: Row(
+                            children: [
+                              Icon(
+                                Icons.add_location_alt_rounded,
+                                size: 20,
+                                color: np.transitBlue,
+                              ),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  _editingOrigin
+                                      ? 'Definir origem diretamente no mapa'
+                                      : 'Definir destino diretamente no mapa',
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: np.transitBlue,
+                                  ),
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                color: np.transitBlue,
+                                size: 20,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
-
               if (_searching)
                 LinearProgressIndicator(
                   minHeight: 2.5,
                   color: np.transitBlue,
                   backgroundColor: np.cardSurface,
                 ),
-
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.fromLTRB(16, 6, 16, 24),
                   children: [
+                    if (_suggestions.isEmpty && favoriteStops.isNotEmpty) ...[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
+                        child: Text(
+                          'SEUS FAVORITOS',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.85,
+                            color: np.mutedText,
+                          ),
+                        ),
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: favoriteStops
+                            .map(
+                              (fav) => ActionChip(
+                                backgroundColor: np.cardSurface,
+                                side: BorderSide.none,
+                                label: Text('${fav.emoji} ${fav.label}'),
+                                onPressed: () => _selectFavoriteStop(fav),
+                              ),
+                            )
+                            .toList(),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                     Padding(
                       padding: const EdgeInsets.fromLTRB(4, 4, 4, 8),
                       child: Text(

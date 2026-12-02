@@ -4,10 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
 import '../map/providers/app_providers.dart';
 
-/// Inteligência Comunitária de 1 Toque (sem formulários e sem login):
-/// - Lotação: Vazio / Moderado / Lotado
-/// - Conforto: Ar gelando / Sem ar
-/// - Ocorrências: Quebrou / Pulou parada
 class CommunityReportBar extends ConsumerStatefulWidget {
   const CommunityReportBar({
     super.key,

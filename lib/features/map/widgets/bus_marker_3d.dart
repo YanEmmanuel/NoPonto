@@ -5,10 +5,6 @@ import 'package:flutter/material.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/freshness_helper.dart';
 
-/// Ônibus em 3D top-down/isométrico estilo Google Maps & Uber:
-/// - Pulso de radar animado apenas para ônibus reais com GPS ao vivo (`live`).
-/// - Ícone âmbar sem pulso quando sinal atrasado/instável.
-/// - Ícone cinza translúcido + etiqueta "Simulação" quando `source == 'simulated'`.
 class BusMarker3D extends StatefulWidget {
   const BusMarker3D({
     super.key,
@@ -90,7 +86,6 @@ class _BusMarker3DState extends State<BusMarker3D>
         alignment: Alignment.center,
         clipBehavior: Clip.none,
         children: [
-          // Pulso de radar expansivo (somente GPS real ao vivo)
           if (showRadarPulse)
             AnimatedBuilder(
               animation: _radarController,
@@ -125,7 +120,6 @@ class _BusMarker3DState extends State<BusMarker3D>
               ),
             ),
 
-          // Corpo do ônibus 3D (translúcido se simulado para nunca enganar)
           Opacity(
             opacity: widget.isSimulated ? 0.78 : 1.0,
             child: Transform.rotate(
@@ -145,7 +139,6 @@ class _BusMarker3DState extends State<BusMarker3D>
             ),
           ),
 
-          // Etiqueta flutuante legível (não rotacionada)
           Positioned(
             bottom: -14,
             child: Container(
@@ -207,7 +200,6 @@ class _Bus3DPainter extends CustomPainter {
     final h = size.height;
     final cx = w / 2;
 
-    // 1. Cone suave de farol iluminando o asfalto escuro à frente
     final headlightPath = Path()
       ..moveTo(cx - 6, 12)
       ..lineTo(cx - 14, -4)
@@ -225,7 +217,6 @@ class _Bus3DPainter extends CustomPainter {
       ).createShader(Rect.fromLTWH(cx - 14, -4, 28, 16));
     canvas.drawPath(headlightPath, headlightPaint);
 
-    // 2. Sombra de contato 3D deslocada no solo
     final shadowRect = RRect.fromRectAndRadius(
       Rect.fromLTWH(7.5, 11.5, w - 11, h - 18),
       const Radius.circular(6),
@@ -268,14 +259,12 @@ class _Bus3DPainter extends CustomPainter {
       ];
     }
 
-    // 3. Base/Chassi extrudado em 3D
     final chassisRect = RRect.fromRectAndRadius(
       Rect.fromLTWH(6.5, 9.5, w - 13, h - 18),
       const Radius.circular(6),
     );
     canvas.drawRRect(chassisRect, Paint()..color = chassisColor);
 
-    // 4. Carroceria principal
     final bodyRect = RRect.fromRectAndRadius(
       Rect.fromLTWH(6, 7.5, w - 12, h - 19),
       const Radius.circular(5.5),
@@ -289,7 +278,6 @@ class _Bus3DPainter extends CustomPainter {
       ).createShader(bodyRect.outerRect);
     canvas.drawRRect(bodyRect, bodyPaint);
 
-    // 5. Teto elevado em 3D
     final roofRect = RRect.fromRectAndRadius(
       Rect.fromLTWH(8, 14.5, w - 16, h - 30),
       const Radius.circular(3.5),
@@ -306,7 +294,6 @@ class _Bus3DPainter extends CustomPainter {
       ).createShader(roofRect.outerRect);
     canvas.drawRRect(roofRect, roofPaint);
 
-    // 6. Unidade de Ar-Condicionado 3D no teto
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromLTWH(10.5, 22.5, w - 20, 10),
@@ -329,7 +316,6 @@ class _Bus3DPainter extends CustomPainter {
       Paint()..color = const Color(0xFF3F3F46),
     );
 
-    // 7. Para-brisa panorâmico dianteiro com reflexo
     canvas.drawRRect(
       RRect.fromRectAndCorners(
         Rect.fromLTWH(8, 9.2, w - 16, 5.2),
@@ -349,7 +335,6 @@ class _Bus3DPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
-    // 8. Vidro traseiro
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromLTWH(9, h - 15.2, w - 18, 2.4),
@@ -358,7 +343,6 @@ class _Bus3DPainter extends CustomPainter {
       Paint()..color = const Color(0xFF18181B),
     );
 
-    // 9. Faróis LED dianteiros e lanternas traseiras vermelhas
     final ledPaint = Paint()..color = const Color(0xFFFFFDE7);
     canvas.drawCircle(const Offset(9.2, 8.8), 1.3, ledPaint);
     canvas.drawCircle(Offset(w - 9.2, 8.8), 1.3, ledPaint);
@@ -367,7 +351,6 @@ class _Bus3DPainter extends CustomPainter {
     canvas.drawCircle(Offset(9.2, h - 12.2), 1.2, tailPaint);
     canvas.drawCircle(Offset(w - 9.2, h - 12.2), 1.2, tailPaint);
 
-    // 10. Contorno sutil
     canvas.drawRRect(
       bodyRect,
       Paint()

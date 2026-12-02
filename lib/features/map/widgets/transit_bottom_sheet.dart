@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/freshness_helper.dart';
 import '../../../data/models/favorite_item.dart';
 import '../../../data/models/fleet_status.dart';
 import '../../../data/models/live_vehicle.dart';
@@ -15,13 +16,10 @@ import '../../favorites/favorite_editor_sheet.dart';
 import '../../favorites/favorites_provider.dart';
 import '../../trip/trip_controller.dart';
 import '../../trip/trip_copilot_overlay.dart';
+import '../../updates/app_update_provider.dart';
 import '../providers/app_providers.dart';
 import 'arrival_badge.dart';
 
-/// Painel orgânico Material You 3:
-/// - No celular: `DraggableScrollableSheet` em 3 níveis (0.25 / 0.52 / 0.92).
-/// - No desktop largo (`isDesktopRail`): card lateral estilo Google Maps Desktop,
-///   deixando o mapa livre à direita.
 class TransitBottomSheet extends ConsumerWidget {
   const TransitBottomSheet({
     super.key,
@@ -29,12 +27,18 @@ class TransitBottomSheet extends ConsumerWidget {
     required this.onSelectRoute,
     required this.onSelectStop,
     required this.onFocusStopOnMap,
+    required this.onPlanRouteToStop,
+    required this.onFocusCoordinates,
+    required this.onOpenSettings,
   });
 
   final bool isDesktopRail;
   final ValueChanged<String> onSelectRoute;
   final ValueChanged<TransitStop> onSelectStop;
   final ValueChanged<TransitStop> onFocusStopOnMap;
+  final ValueChanged<TransitStop> onPlanRouteToStop;
+  final void Function(double lat, double lng) onFocusCoordinates;
+  final VoidCallback onOpenSettings;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -72,14 +76,18 @@ class TransitBottomSheet extends ConsumerWidget {
                     scrollController: controller,
                     showDragHandle: !isDesktopRail,
                     route: mapState.selectedRoute!,
-                    fleetStatus:
-                        mapState.fleetStatus ?? mapState.selectedRoute!.fleetStatus,
+                    fleetStatus: mapState.fleetStatus ??
+                        mapState.selectedRoute!.fleetStatus,
                     liveVehicles: mapState.liveVehicles,
                     directionFilter: mapState.directionFilter,
                     onDirectionChanged: (dir) => ref
                         .read(mapStateProvider.notifier)
                         .setDirectionFilter(dir),
                     onSelectRoute: onSelectRoute,
+                    onRefreshRoute: () => ref
+                        .read(mapStateProvider.notifier)
+                        .selectRoute(mapState.selectedRoute!.summary.code),
+                    onFocusCoordinates: onFocusCoordinates,
                     onCloseRoute: () => ref
                         .read(mapStateProvider.notifier)
                         .clearSelectedRoute(),
@@ -93,6 +101,20 @@ class TransitBottomSheet extends ConsumerWidget {
                     onSelectRoute: onSelectRoute,
                     onSelectStop: onSelectStop,
                     onFocusStopOnMap: onFocusStopOnMap,
+                    onPlanRouteToStop: onPlanRouteToStop,
+                    onRefreshStop: () async {
+                      final active = mapState.activeStop;
+                      if (active != null) {
+                        await ref
+                            .read(mapStateProvider.notifier)
+                            .selectStop(active);
+                      } else {
+                        await ref
+                            .read(mapStateProvider.notifier)
+                            .refreshNearbyStops();
+                      }
+                    },
+                    onOpenSettings: onOpenSettings,
                   ),
           ),
         ),
@@ -143,6 +165,9 @@ class _NearbyStopSheetContent extends ConsumerWidget {
     required this.onSelectRoute,
     required this.onSelectStop,
     required this.onFocusStopOnMap,
+    required this.onPlanRouteToStop,
+    required this.onRefreshStop,
+    required this.onOpenSettings,
   });
 
   final ScrollController? scrollController;
@@ -152,11 +177,15 @@ class _NearbyStopSheetContent extends ConsumerWidget {
   final ValueChanged<String> onSelectRoute;
   final ValueChanged<TransitStop> onSelectStop;
   final ValueChanged<TransitStop> onFocusStopOnMap;
+  final ValueChanged<TransitStop> onPlanRouteToStop;
+  final Future<void> Function() onRefreshStop;
+  final VoidCallback onOpenSettings;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = context.npColors;
     final favorites = ref.watch(favoritesProvider);
+    final updateState = ref.watch(appUpdateProvider);
 
     final sortedArrivals = activeStop != null
         ? ([...activeStop!.routes]..sort((a, b) {
@@ -266,7 +295,6 @@ class _NearbyStopSheetContent extends ConsumerWidget {
               ),
             ],
           ),
-
           const SizedBox(height: 12),
           Wrap(
             spacing: 8,
@@ -276,16 +304,42 @@ class _NearbyStopSheetContent extends ConsumerWidget {
               StopPresenceBadge(waitingCount: activeStop!.waitingCount),
               ActionChip(
                 avatar: Icon(
+                  Icons.directions_rounded,
+                  size: 15,
+                  color: palette.liveGreen,
+                ),
+                label: const Text('Como chegar'),
+                onPressed: () => onPlanRouteToStop(activeStop!),
+              ),
+              ActionChip(
+                avatar: Icon(
                   Icons.my_location_rounded,
                   size: 15,
                   color: palette.transitBlue,
                 ),
-                label: const Text('Centralizar no mapa'),
+                label: const Text('Centralizar'),
                 onPressed: () => onFocusStopOnMap(activeStop!),
+              ),
+              ActionChip(
+                avatar: Icon(
+                  Icons.refresh_rounded,
+                  size: 15,
+                  color: palette.mutedText,
+                ),
+                label: const Text('Atualizar'),
+                onPressed: () async {
+                  await onRefreshStop();
+                  if (!context.mounted) return;
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Horários da parada atualizados.'),
+                      duration: Duration(seconds: 2),
+                    ),
+                  );
+                },
               ),
             ],
           ),
-
           const SizedBox(height: 16),
           Text(
             'PRÓXIMOS ÔNIBUS NESTA PARADA',
@@ -389,7 +443,8 @@ class _NearbyStopSheetContent extends ConsumerWidget {
                                     ),
                                   ),
                                   child: Text(
-                                    arrival.fleetStatus!.returnShortLabel != null
+                                    arrival.fleetStatus!.returnShortLabel !=
+                                            null
                                         ? 'Encerrada · ${arrival.fleetStatus!.returnShortLabel}'
                                         : 'Fora de operação agora',
                                     style: TextStyle(
@@ -432,7 +487,6 @@ class _NearbyStopSheetContent extends ConsumerWidget {
                   .fadeIn(duration: 200.ms)
                   .slideY(begin: 0.06, end: 0, curve: Curves.easeOutCubic);
             }),
-
           if (nearbyStops.length > 1) ...[
             const SizedBox(height: 16),
             Text(
@@ -477,6 +531,51 @@ class _NearbyStopSheetContent extends ConsumerWidget {
                 ),
           ],
         ],
+        const SizedBox(height: 18),
+        InkWell(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+          onTap: onOpenSettings,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: updateState.hasUpdate
+                  ? palette.liveGreenContainer
+                  : palette.cardSurface,
+              borderRadius: BorderRadius.circular(AppSpacing.radiusPill),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  updateState.hasUpdate
+                      ? Icons.system_update_rounded
+                      : Icons.info_outline_rounded,
+                  size: 15,
+                  color: updateState.hasUpdate
+                      ? palette.liveGreen
+                      : palette.mutedText,
+                ),
+                const SizedBox(width: 7),
+                Flexible(
+                  child: Text(
+                    updateState.hasUpdate
+                        ? 'NoPonto v${updateState.currentVersion} · Nova versão v${updateState.availableRelease!.version} disponível'
+                        : 'NoPonto v${updateState.currentVersion} · Configurações e atualizações',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: updateState.hasUpdate
+                          ? palette.liveGreen
+                          : palette.mutedText,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }
@@ -493,6 +592,8 @@ class _RouteDetailSheetContent extends ConsumerWidget {
     required this.directionFilter,
     required this.onDirectionChanged,
     required this.onSelectRoute,
+    required this.onRefreshRoute,
+    required this.onFocusCoordinates,
     required this.onCloseRoute,
   });
 
@@ -504,6 +605,8 @@ class _RouteDetailSheetContent extends ConsumerWidget {
   final String directionFilter;
   final ValueChanged<String> onDirectionChanged;
   final ValueChanged<String> onSelectRoute;
+  final VoidCallback onRefreshRoute;
+  final void Function(double lat, double lng) onFocusCoordinates;
   final VoidCallback onCloseRoute;
 
   @override
@@ -530,6 +633,15 @@ class _RouteDetailSheetContent extends ConsumerWidget {
     final inboundChipText = route.summary.inboundLabel != null
         ? '→ ${route.summary.inboundLabel}'
         : 'Volta';
+
+    final now = DateTime.now();
+    int? nextScheduleIndex;
+    for (var i = 0; i < route.schedules.length; i++) {
+      if (route.schedules[i].departureTime.toLocal().isAfter(now)) {
+        nextScheduleIndex = i;
+        break;
+      }
+    }
 
     return ListView(
       controller: scrollController,
@@ -576,6 +688,13 @@ class _RouteDetailSheetContent extends ConsumerWidget {
               ),
             ),
             IconButton.filledTonal(
+              tooltip: 'Atualizar linha',
+              style: IconButton.styleFrom(backgroundColor: palette.cardSurface),
+              icon: const Icon(Icons.refresh_rounded, size: 19),
+              onPressed: onRefreshRoute,
+            ),
+            const SizedBox(width: 4),
+            IconButton.filledTonal(
               tooltip: isRouteFav ? 'Editar favorito' : 'Favoritar linha',
               style: IconButton.styleFrom(
                 backgroundColor:
@@ -607,8 +726,6 @@ class _RouteDetailSheetContent extends ConsumerWidget {
           ],
         ),
         const SizedBox(height: 14),
-
-        // Banner de Status da Frota (Ficha SEMOB/SINTUR + aviso quando fora de operação e quando volta)
         if (fleetStatus != null) ...[
           _FleetStatusBanner(
             status: fleetStatus!,
@@ -617,8 +734,6 @@ class _RouteDetailSheetContent extends ConsumerWidget {
           ),
           const SizedBox(height: 14),
         ],
-
-        // Filtros orgânicos com sentido real da operadora
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           child: Row(
@@ -643,7 +758,6 @@ class _RouteDetailSheetContent extends ConsumerWidget {
             ],
           ),
         ),
-
         const SizedBox(height: 18),
         Text(
           'VEÍCULOS NO MAPA (${filteredVehicles.length})',
@@ -774,8 +888,10 @@ class _RouteDetailSheetContent extends ConsumerWidget {
                         backgroundColor: NoPontoColors.accentGreen,
                         foregroundColor: const Color(0xFF051B10),
                       ),
-                      icon: const Icon(Icons.directions_bus_filled_rounded,
-                          size: 18),
+                      icon: const Icon(
+                        Icons.directions_bus_filled_rounded,
+                        size: 18,
+                      ),
                       label: const Text('Embarquei neste ônibus'),
                       onPressed: () async {
                         final destStop = await showDestinationStopPicker(
@@ -798,12 +914,8 @@ class _RouteDetailSheetContent extends ConsumerWidget {
               ),
             );
           }),
-
-        // Raio-X de Pontualidade
         const SizedBox(height: 18),
         _PunctualityCard(punctualityAsync: punctualityAsync),
-
-        // Linha do tempo vertical das paradas
         const SizedBox(height: 22),
         Text(
           'LINHA DO TEMPO DE PARADAS (${filteredStops.length})',
@@ -812,7 +924,12 @@ class _RouteDetailSheetContent extends ConsumerWidget {
               .labelSmall
               ?.copyWith(color: palette.mutedText),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 4),
+        Text(
+          'Toque em uma parada para centralizá-la no mapa.',
+          style: TextStyle(fontSize: 11.5, color: palette.mutedText),
+        ),
+        const SizedBox(height: 10),
         ...List.generate(
           filteredStops.length > 80 ? 80 : filteredStops.length,
           (idx) {
@@ -859,88 +976,92 @@ class _RouteDetailSheetContent extends ConsumerWidget {
                       ),
                     ),
                   ),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 24,
-                      child: Column(
-                        children: [
-                          Container(
-                            width: 11,
-                            height: 11,
-                            margin: const EdgeInsets.only(top: 4),
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: stop.direction == 'inbound'
-                                  ? palette.amber
-                                  : palette.transitBlue,
-                            ),
-                          ),
-                          if (idx < filteredStops.length - 1)
-                            Container(
-                              width: 2,
-                              height: 32,
-                              color: palette.subtleOutline,
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => onFocusCoordinates(stop.lat, stop.lng),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 24,
                         child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    '${stop.stopSequence}. ${stop.displayLabel}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style:
-                                        Theme.of(context).textTheme.titleSmall,
-                                  ),
-                                ),
-                                if (fleetStatus?.nextDepartureAt != null &&
-                                    stop.estimatedTravelSeconds != null) ...[
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '~${DateFormat('HH:mm').format(fleetStatus!.nextDepartureAt!.add(Duration(seconds: stop.estimatedTravelSeconds!)).toLocal())}',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: palette.transitBlue,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures(),
-                                      ],
-                                    ),
-                                  ),
-                                ],
-                              ],
+                            Container(
+                              width: 11,
+                              height: 11,
+                              margin: const EdgeInsets.only(top: 4),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: stop.direction == 'inbound'
+                                    ? palette.amber
+                                    : palette.transitBlue,
+                              ),
                             ),
-                            Text(
-                              '${(stop.distanceMeters / 1000).toStringAsFixed(2)} km · ${stop.address}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .bodySmall
-                                  ?.copyWith(color: palette.mutedText),
-                            ),
+                            if (idx < filteredStops.length - 1)
+                              Container(
+                                width: 2,
+                                height: 32,
+                                color: palette.subtleOutline,
+                              ),
                           ],
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      '${stop.stopSequence}. ${stop.displayLabel}',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
+                                    ),
+                                  ),
+                                  if (fleetStatus?.nextDepartureAt != null &&
+                                      stop.estimatedTravelSeconds != null) ...[
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      '~${DateFormat('HH:mm').format(fleetStatus!.nextDepartureAt!.add(Duration(seconds: stop.estimatedTravelSeconds!)).toLocal())}',
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: palette.transitBlue,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                              Text(
+                                '${(stop.distanceMeters / 1000).toStringAsFixed(2)} km · ${stop.address}',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .bodySmall
+                                    ?.copyWith(color: palette.mutedText),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             );
           },
         ),
-
         if (route.schedules.isNotEmpty) ...[
           const SizedBox(height: 18),
           Text(
@@ -954,16 +1075,35 @@ class _RouteDetailSheetContent extends ConsumerWidget {
           Wrap(
             spacing: 8,
             runSpacing: 8,
-            children: route.schedules
-                .map(
-                  (sc) => Chip(
-                    avatar: const Icon(Icons.schedule_rounded, size: 15),
-                    label: Text(
-                      DateFormat('HH:mm').format(sc.departureTime.toLocal()),
-                    ),
+            children: route.schedules.asMap().entries.map((entry) {
+              final idx = entry.key;
+              final sc = entry.value;
+              final localDep = sc.departureTime.toLocal();
+              final isNext = idx == nextScheduleIndex;
+              final diffMins = localDep.difference(now).inMinutes;
+              final formattedTime = DateFormat('HH:mm').format(localDep);
+
+              return Chip(
+                backgroundColor: isNext ? palette.liveGreenContainer : null,
+                side: isNext
+                    ? BorderSide(color: palette.liveGreen, width: 1.2)
+                    : null,
+                avatar: Icon(
+                  isNext ? Icons.bolt_rounded : Icons.schedule_rounded,
+                  size: 15,
+                  color: isNext ? palette.liveGreen : null,
+                ),
+                label: Text(
+                  isNext
+                      ? '$formattedTime · em ${FreshnessHelper.formatDurationCompact(diffMins)}'
+                      : formattedTime,
+                  style: TextStyle(
+                    fontWeight: isNext ? FontWeight.w800 : FontWeight.w600,
+                    color: isNext ? palette.liveGreen : null,
                   ),
-                )
-                .toList(),
+                ),
+              );
+            }).toList(),
           ),
         ],
       ],
@@ -988,7 +1128,7 @@ class _FleetStatusBanner extends StatelessWidget {
     final isOut = status.isOutOfService;
     final isNight = status.isNightService;
     final nowHour = DateTime.now().hour;
-    final showTeteuSuggestion = isOut &&
+    final showNightRouteSuggestion = isOut &&
         !currentRouteShortNumber.toUpperCase().startsWith('T') &&
         (nowHour >= 22 || nowHour < 5);
 
@@ -1094,7 +1234,11 @@ class _FleetStatusBanner extends StatelessWidget {
           const SizedBox(height: 10),
           Row(
             children: [
-              Icon(Icons.info_outline_rounded, size: 13, color: palette.mutedText),
+              Icon(
+                Icons.info_outline_rounded,
+                size: 13,
+                color: palette.mutedText,
+              ),
               const SizedBox(width: 5),
               Expanded(
                 child: Text(
@@ -1107,7 +1251,7 @@ class _FleetStatusBanner extends StatelessWidget {
               ),
             ],
           ),
-          if (showTeteuSuggestion) ...[
+          if (showNightRouteSuggestion) ...[
             const SizedBox(height: 10),
             Text(
               'Na madrugada, confira as linhas noturnas Tetéu (SEMOB-JP):',
@@ -1177,7 +1321,10 @@ class _CommunityMetaRow extends StatelessWidget {
           .map(
             (b) => Text(
               b,
-              style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           )
           .toList(),

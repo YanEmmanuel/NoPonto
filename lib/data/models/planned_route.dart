@@ -13,7 +13,7 @@ class PlaceSuggestion {
   final String subtitle;
   final double lat;
   final double lng;
-  final String source; // 'stop' | 'osm' | 'gps' | 'pin'
+  final String source;
 
   factory PlaceSuggestion.fromJson(Map<String, dynamic> json) {
     return PlaceSuggestion(
@@ -88,17 +88,15 @@ class RouteLeg {
     this.estimatedAlightTime,
   });
 
-  final String mode; // 'WALK' | 'TRANSIT'
+  final String mode;
   final int distanceMeters;
   final int durationSeconds;
-  final List<List<double>> polyline; // [lng, lat][]
+  final List<List<double>> polyline;
 
-  // WALK
   final String? instruction;
   final String? fromLabel;
   final String? toLabel;
 
-  // TRANSIT
   final String? routeCode;
   final String? shortNumber;
   final String? routeName;
@@ -185,15 +183,15 @@ class PlannedItinerary {
   });
 
   final String id;
-  final List<String> categories; // 'FASTEST' | 'LEAST_WALKING' | 'MOST_RELIABLE'
+  final List<String> categories;
   final String primaryCategory;
   final int totalDurationMinutes;
   final int totalDurationSeconds;
   final int walkingMeters;
-  final String totalFareType; // 'SINGLE' | 'INTEGRATED' | 'TWO_FARES'
+  final String totalFareType;
   final int integrationMinutes;
   final String integrationCardName;
-  final String reliabilityBadge; // 'LIVE_GPS' | 'SCHEDULED'
+  final String reliabilityBadge;
   final DateTime estimatedDepartureTime;
   final DateTime estimatedArrivalTime;
   final int leaveHomeInMinutes;

@@ -23,11 +23,6 @@ class FreshnessHelper {
     return SignalFreshnessLevel.scheduled;
   }
 
-  /// Texto transparente anti-fantasma:
-  /// - live: "Atualizado há 6s" (ou "Comunitário · há 6s")
-  /// - delayed/stale: "Sem sinal há 3 min"
-  /// - scheduled: "Previsto (tabela)"
-  /// - simulated: "Simulação"
   static String formatLabel(
     DateTime? lastSeenAt,
     DateTime now, {
@@ -49,7 +44,6 @@ class FreshnessHelper {
     return 'Previsto (tabela)';
   }
 
-  /// Formata minutos totais de forma humana e fácil de ler (ex: "42 min", "1h 15min", "5h").
   static String formatDurationMinutes(int totalMinutes) {
     if (totalMinutes <= 0) return 'Agora';
     if (totalMinutes < 60) return '$totalMinutes min';
@@ -59,7 +53,6 @@ class FreshnessHelper {
     return '${hours}h ${mins}min';
   }
 
-  /// Versão compacta para pílulas e chips (ex: "3m", "1h 20m", "2h").
   static String formatDurationCompact(int totalMinutes) {
     if (totalMinutes <= 0) return 'Agora';
     if (totalMinutes < 60) return '${totalMinutes}m';

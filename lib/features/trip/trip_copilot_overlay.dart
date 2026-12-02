@@ -8,9 +8,9 @@ import '../../data/models/live_vehicle.dart';
 import '../../data/models/transit_route.dart';
 import '../community/report_bar.dart';
 import '../map/providers/app_providers.dart';
+import '../settings/app_preferences_provider.dart';
 import 'trip_controller.dart';
 
-/// Modal para o usuário escolher a parada de desembarque ao tocar em "Embarquei neste ônibus".
 Future<OrderedRouteStop?> showDestinationStopPicker({
   required BuildContext context,
   required TransitRouteDetails routeDetails,
@@ -81,12 +81,24 @@ Future<OrderedRouteStop?> showDestinationStopPicker({
                                 fontWeight: FontWeight.w800,
                               ),
                             ),
-                            Text(
-                              'Modo Soneca avisa 2 paradas (ou 400m) antes do ponto.',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: np.mutedText,
-                              ),
+                            Consumer(
+                              builder: (_, ref, __) {
+                                final alarmStops = ref.watch(
+                                  appPreferencesProvider
+                                      .select((p) => p.alightingAlarmStops),
+                                );
+                                final distMeters = alarmStops * 200;
+                                final stopsLabel = alarmStops == 1
+                                    ? '1 parada'
+                                    : '$alarmStops paradas';
+                                return Text(
+                                  'Modo Soneca avisa $stopsLabel (ou ${distMeters}m) antes do ponto.',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: np.mutedText,
+                                  ),
+                                );
+                              },
                             ),
                           ],
                         ),
@@ -184,11 +196,6 @@ Future<OrderedRouteStop?> showDestinationStopPicker({
   );
 }
 
-/// Painel flutuante do Modo Viagem (Copiloto de Embarque):
-/// - Barra de progresso + paradas restantes + chegada prevista
-/// - Cronômetro regressivo de integração temporal (Passe Legal)
-/// - Banner de Alarme de Desembarque ("Acordei / Já vou descer")
-/// - Reportes rápidos de 1 toque + opt-in de Crowdsourcing Passivo
 class TripCopilotOverlay extends ConsumerWidget {
   const TripCopilotOverlay({super.key});
 
@@ -217,7 +224,6 @@ class TripCopilotOverlay extends ConsumerWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          // Banner de Alarme de Desembarque (Modo Soneca)
           if (trip.showAlarmBanner)
             Container(
               width: double.infinity,
@@ -279,7 +285,6 @@ class TripCopilotOverlay extends ConsumerWidget {
               ),
             ),
 
-          // Card principal do Copiloto (Material You 3 orgânico)
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
@@ -297,7 +302,6 @@ class TripCopilotOverlay extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                // Cabeçalho: Linha + Cronômetro de Integração
                 Row(
                   children: [
                     Container(
@@ -349,7 +353,6 @@ class TripCopilotOverlay extends ConsumerWidget {
                         ],
                       ),
                     ),
-                    // Cronômetro de Integração
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 11,
@@ -394,7 +397,6 @@ class TripCopilotOverlay extends ConsumerWidget {
 
                 const SizedBox(height: 14),
 
-                // Barra de Progresso + contagem de paradas
                 Container(
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
@@ -450,7 +452,6 @@ class TripCopilotOverlay extends ConsumerWidget {
 
                 const SizedBox(height: 12),
 
-                // Reportes rápidos de 1 toque dentro do ônibus
                 CommunityReportBar(
                   routeCode: trip.routeCode,
                   vehiclePrefix: trip.vehiclePrefix,
@@ -461,7 +462,6 @@ class TripCopilotOverlay extends ConsumerWidget {
 
                 const SizedBox(height: 10),
 
-                // Opt-in de Crowdsourcing Passivo + botão Encerrar
                 Row(
                   children: [
                     Expanded(

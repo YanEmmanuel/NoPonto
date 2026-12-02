@@ -26,7 +26,6 @@ class SyncResult {
   final String? version;
 }
 
-/// Camada de repositório Offline-First (exclusivamente contra nossa API NestJS + SQLite local).
 class TransitRepository {
   TransitRepository({
     required this.localDb,
@@ -38,8 +37,6 @@ class TransitRepository {
   final NoPontoApiClient apiClient;
   final NoPontoSocketClient socketClient;
 
-  /// Na primeira abertura, carrega o pacote de paradas/linhas embutido no app
-  /// para que mapa e busca funcionem na hora, mesmo sem internet ou com a API fora.
   Future<void> _seedFromAssetIfEmpty() async {
     try {
       if (await localDb.getSyncedVersion() != null) return;
@@ -47,7 +44,7 @@ class TransitRepository {
       final json = await compute(_decodeJsonMap, raw);
       await localDb.saveBundle(SyncBundle.fromJson(json));
     } catch (e) {
-      debugPrint('NoPonto seed falhou: $e');
+      debugPrint('NoPonto seed failed: $e');
     }
   }
 
@@ -204,7 +201,6 @@ class TransitRepository {
     );
   }
 
-  // Roteamento Multimodal (Ponto A -> Ponto B — exclusivamente via backend NestJS)
   Future<RoutePlanResponse> planMultimodalRoute({
     required double originLat,
     required double originLng,
@@ -233,7 +229,6 @@ class TransitRepository {
     try {
       return await apiClient.searchPlaces(query, lat: lat, lng: lng);
     } catch (_) {
-      // Fallback offline usando paradas do SQLite local
       final stops = await localDb.searchStopsOffline(query);
       return stops
           .take(8)
@@ -251,20 +246,17 @@ class TransitRepository {
     }
   }
 
-  // Favoritos
   Future<List<FavoriteItem>> getFavorites() => localDb.getFavorites();
   Future<FavoriteItem> upsertFavorite(FavoriteItem item) =>
       localDb.upsertFavorite(item);
   Future<void> deleteFavorite(FavoriteKind kind, String refCode) =>
       localDb.deleteFavorite(kind, refCode);
 
-  // Persistência do Modo Viagem
   Future<void> saveActiveTrip(Map<String, Object?> row) =>
       localDb.saveActiveTrip(row);
   Future<Map<String, Object?>?> loadActiveTrip() => localDb.loadActiveTrip();
   Future<void> clearActiveTrip() => localDb.clearActiveTrip();
 
-  // Streaming Tempo Real & Presença
   void subscribeRouteRealtime(String routeCode) =>
       socketClient.subscribeRoute(routeCode);
   void unsubscribeRouteRealtime() => socketClient.unsubscribeCurrentRoute();

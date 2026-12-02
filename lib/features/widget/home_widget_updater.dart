@@ -5,8 +5,6 @@ import 'package:intl/intl.dart';
 import '../../core/utils/freshness_helper.dart';
 import '../../data/models/transit_stop.dart';
 
-/// Atualiza o Widget nativo da tela inicial do Android (`NextBusWidgetProvider`).
-/// No Linux/Desktop/Web é no-op seguro.
 class HomeWidgetUpdater {
   const HomeWidgetUpdater._();
 
@@ -47,7 +45,6 @@ class HomeWidgetUpdater {
 
       await HomeWidget.updateWidget(androidName: _androidProviderName);
     } catch (_) {
-      // Widget opcional — nunca interrompe o fluxo principal
     }
   }
 }

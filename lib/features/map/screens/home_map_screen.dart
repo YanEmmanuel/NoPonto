@@ -22,8 +22,12 @@ import '../../routing/routing_provider.dart';
 import '../../routing/widgets/guided_navigation_overlay.dart';
 import '../../routing/widgets/route_options_sheet.dart';
 import '../../routing/widgets/where_to_sheet.dart';
+import '../../settings/app_settings_sheet.dart';
 import '../../trip/trip_controller.dart';
 import '../../trip/trip_copilot_overlay.dart';
+import '../../updates/app_update_provider.dart';
+import '../../updates/changelog_modal.dart';
+import '../../updates/update_available_modal.dart';
 import '../providers/app_providers.dart';
 import '../widgets/bus_marker_3d.dart';
 import '../widgets/floating_search_bar.dart';
@@ -60,12 +64,6 @@ class _AnimatedVehicleTrack {
   final int durationMs;
 }
 
-/// Tela principal Map-First de altíssima performance (60–120fps):
-/// - Zero `setState` na árvore inteira durante animação: apenas os marcadores dos ônibus
-///   atualizam via `ValueNotifier` dentro de `RepaintBoundary`.
-/// - Camada única de tiles com cache local em disco (0ms no pan/zoom) e paleta colorida
-///   Uber Dark (mar azul-meia-noite, parques verde-esmeralda, ruas slate) e Uber Light.
-/// - Clustering O(N) em < 0,1ms (`FastStopClusterer`) + layout Material You 3 responsivo.
 class HomeMapScreen extends ConsumerStatefulWidget {
   const HomeMapScreen({super.key});
 
@@ -75,9 +73,6 @@ class HomeMapScreen extends ConsumerStatefulWidget {
 
 class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     with SingleTickerProviderStateMixin {
-  /// Matriz Uber Dark (invert + hue-rotate 180° calibrado):
-  /// mantém água AZUL MEIA-NOITE, parques VERDE ESMERALDA, rodovias ÂMBAR
-  /// e transforma o fundo claro em slate-navy escuro (#111720) em 1 único passe GPU.
   static const List<double> _uberDarkColorMatrix = <double>[
     0.55, -1.35, -0.14, 0, 244,
     -0.41, -0.41, -0.14, 0, 248,
@@ -85,7 +80,6 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     0, 0, 0, 1, 0,
   ];
 
-  /// Matriz Uber Light suave: reduz ruído visual deixando cores pastéis e limpas.
   static const List<double> _uberLightColorMatrix = <double>[
     0.94, 0.04, 0.02, 0, 4,
     0.03, 0.95, 0.02, 0, 4,
@@ -99,14 +93,11 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
   PolylineInterpolator? _polylineInterpolator;
   final Map<String, _AnimatedVehicleTrack> _vehicleTracks = {};
 
-  /// Isola os updates de 60fps APENAS na camada de ônibus (zero rebuild do mapa!).
   final ValueNotifier<Map<String, InterpolatedPose>> _posesNotifier =
       ValueNotifier<Map<String, InterpolatedPose>>(const {});
 
-  /// Atualiza o zoom para re-agrupar clusters apenas quando muda >= 0.4 nível.
   final ValueNotifier<double> _clusterZoomNotifier = ValueNotifier<double>(14.6);
 
-  /// Ônibus sendo seguido explicitamente (apenas quando o usuário toca no ônibus).
   final ValueNotifier<String?> _followingVehicleNotifier =
       ValueNotifier<String?>(null);
 
@@ -117,11 +108,11 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     }
   }
 
-  /// Impede que updates de veículos roubem a câmera ou resetem o zoom do usuário.
   bool _hasFocusedActiveRouteVehicles = false;
   bool _userTookCameraControl = false;
   int _lastUserGestureMs = 0;
   ll.LatLng? _lastKnownCameraCenter;
+  bool _isShowingStartupModal = false;
 
   late final Ticker _animationTicker;
   Timer? _viewportDebounce;
@@ -136,11 +127,10 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
   void initState() {
     super.initState();
     _animationTicker = createTicker(_onAnimationTick);
-    // Agenda inicialização de localização após o 1º frame para nunca modificar
-    // providers durante build/initState no boot do Android.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _initLocation();
+        ref.read(appUpdateProvider.notifier).initialize();
       }
     });
   }
@@ -155,6 +145,44 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     super.dispose();
   }
 
+  Future<void> _presentPendingModals(AppUpdateState updateState) async {
+    if (_isShowingStartupModal || !mounted) return;
+
+    if (updateState.pendingChangelog != null) {
+      _isShowingStartupModal = true;
+      final changelog = updateState.pendingChangelog!;
+      await ref.read(appUpdateProvider.notifier).markChangelogSeen();
+      if (!mounted) {
+        _isShowingStartupModal = false;
+        return;
+      }
+      await showChangelogModal(context: context, changelog: changelog);
+      _isShowingStartupModal = false;
+      if (!mounted) return;
+      final latestState = ref.read(appUpdateProvider);
+      if (latestState.shouldPromptUpdate &&
+          latestState.availableRelease != null) {
+        await _presentPendingModals(latestState);
+      }
+      return;
+    }
+
+    if (updateState.shouldPromptUpdate &&
+        updateState.availableRelease != null) {
+      _isShowingStartupModal = true;
+      final release = updateState.availableRelease!;
+      final notifier = ref.read(appUpdateProvider.notifier);
+      notifier.markUpdatePromptShown();
+      await showUpdateAvailableModal(
+        context: context,
+        release: release,
+        currentVersion: updateState.currentVersion,
+        onSkipVersion: () => notifier.dismissVersion(release.version),
+      );
+      _isShowingStartupModal = false;
+    }
+  }
+
   double _safeCurrentZoom([double fallback = 14.6]) {
     try {
       return _mapController.camera.zoom;
@@ -163,8 +191,6 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     }
   }
 
-  /// Move a câmera preservando o zoom atual quando [zoom] é nulo ou quando
-  /// [preserveCloserZoom] é true e o usuário já está mais aproximado.
   void _moveCamera(
     double lat,
     double lng, {
@@ -179,9 +205,7 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     _lastKnownCameraCenter = ll.LatLng(lat, lng);
     try {
       _mapController.move(ll.LatLng(lat, lng), targetZoom);
-    } catch (_) {
-      // Mapa ainda montando no primeiro frame
-    }
+    } catch (_) {}
   }
 
   void _scheduleViewportRefresh(
@@ -265,7 +289,8 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
   void _updateVehicleTracks(List<LiveVehicle> vehicles, int pollingIntervalMs) {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final activePrefixes = vehicles.map((v) => v.vehiclePrefix).toSet();
-    final currentPoses = Map<String, InterpolatedPose>.from(_posesNotifier.value);
+    final currentPoses =
+        Map<String, InterpolatedPose>.from(_posesNotifier.value);
 
     _vehicleTracks.removeWhere((key, _) => !activePrefixes.contains(key));
     currentPoses.removeWhere((key, _) => !activePrefixes.contains(key));
@@ -301,8 +326,6 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     _posesNotifier.value = currentPoses;
 
     if (_vehicleTracks.isNotEmpty) {
-      // Centraliza no 1º ônibus NO MÁXIMO UMA VEZ ao abrir uma linha, e SOMENTE se o
-      // usuário ainda não moveu nem deu zoom no mapa. Nunca re-captura a câmera depois!
       if (!_hasFocusedActiveRouteVehicles &&
           !_userTookCameraControl &&
           vehicles.isNotEmpty) {
@@ -323,7 +346,6 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     }
   }
 
-  /// Loop suave a 60fps SEM `setState` na tela inteira (atualiza somente `_posesNotifier`).
   void _onAnimationTick(Duration elapsed) {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     if (nowMs - _lastFramePushMs < 16) return;
@@ -356,8 +378,6 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
 
     _posesNotifier.value = nextPoses;
 
-    // Só move a câmera se o usuário tocou explicitamente para seguir um ônibus
-    // E não está fazendo gesto de zoom/pan no momento, sempre mantendo o zoom exato!
     if (_followingVehiclePrefix != null && nowMs - _lastUserGestureMs >= 450) {
       final target = nextPoses[_followingVehiclePrefix!];
       if (target != null) {
@@ -435,358 +455,345 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
             const <ll.LatLng>[])
         : const <ll.LatLng>[];
 
-      // Polilinhas multimodais (caminhada tracejada cinza + ônibus sólido colorido)
-      final plannedPolylines = <fm.Polyline>[];
-      final plannedMarkers = <fm.Marker>[];
-      if (plannedItinerary != null) {
-        var transitColorIdx = 0;
-        for (final leg in plannedItinerary.legs) {
-          final pts = leg.polyline.map((c) => ll.LatLng(c[1], c[0])).toList();
-          if (pts.length < 2) continue;
-          if (leg.isWalk) {
-            plannedPolylines.add(
-              fm.Polyline(
-                points: pts,
-                strokeWidth: 4.0,
-                color: isDark
-                    ? const Color(0xFF94A3B8)
-                    : const Color(0xFF64748B),
-                pattern: const fm.StrokePattern.dotted(spacingFactor: 1.8),
-              ),
-            );
-          } else {
-            final color = transitColorIdx == 0
-                ? palette.routeActiveColor
-                : NoPontoColors.accentGreen;
-            transitColorIdx += 1;
-            plannedPolylines.add(
-              fm.Polyline(
-                points: pts,
-                strokeWidth: 9.0,
-                color: color.withValues(alpha: 0.25),
-              ),
-            );
-            plannedPolylines.add(
-              fm.Polyline(
-                points: pts,
-                strokeWidth: 5.0,
-                color: color,
-              ),
-            );
+    final plannedPolylines = <fm.Polyline>[];
+    final plannedMarkers = <fm.Marker>[];
+    if (plannedItinerary != null) {
+      var transitColorIdx = 0;
+      for (final leg in plannedItinerary.legs) {
+        final pts = leg.polyline.map((c) => ll.LatLng(c[1], c[0])).toList();
+        if (pts.length < 2) continue;
+        if (leg.isWalk) {
+          plannedPolylines.add(
+            fm.Polyline(
+              points: pts,
+              strokeWidth: 4.0,
+              color: isDark
+                  ? const Color(0xFF94A3B8)
+                  : const Color(0xFF64748B),
+              pattern: const fm.StrokePattern.dotted(spacingFactor: 1.8),
+            ),
+          );
+        } else {
+          final color = transitColorIdx == 0
+              ? palette.routeActiveColor
+              : NoPontoColors.accentGreen;
+          transitColorIdx += 1;
+          plannedPolylines.add(
+            fm.Polyline(
+              points: pts,
+              strokeWidth: 9.0,
+              color: color.withValues(alpha: 0.25),
+            ),
+          );
+          plannedPolylines.add(
+            fm.Polyline(
+              points: pts,
+              strokeWidth: 5.0,
+              color: color,
+            ),
+          );
 
-            if (leg.boardStop != null) {
-              plannedMarkers.add(
-                fm.Marker(
-                  point: ll.LatLng(leg.boardStop!.lat, leg.boardStop!.lng),
-                  width: 34,
-                  height: 34,
-                  child: _RoutePinBadge(
-                    label: leg.shortNumber ?? '🚌',
-                    color: color,
-                  ),
+          if (leg.boardStop != null) {
+            plannedMarkers.add(
+              fm.Marker(
+                point: ll.LatLng(leg.boardStop!.lat, leg.boardStop!.lng),
+                width: 34,
+                height: 34,
+                child: _RoutePinBadge(
+                  label: leg.shortNumber ?? '🚌',
+                  color: color,
                 ),
-              );
-            }
-            if (leg.alightStop != null) {
-              plannedMarkers.add(
-                fm.Marker(
-                  point: ll.LatLng(leg.alightStop!.lat, leg.alightStop!.lng),
-                  width: 24,
-                  height: 24,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: color, width: 3),
-                    ),
-                  ),
-                ),
-              );
-            }
+              ),
+            );
           }
-        }
-
-        if (routingState.plan != null) {
-          plannedMarkers.add(
-            fm.Marker(
-              point: ll.LatLng(
-                routingState.plan!.originLat,
-                routingState.plan!.originLng,
+          if (leg.alightStop != null) {
+            plannedMarkers.add(
+              fm.Marker(
+                point: ll.LatLng(leg.alightStop!.lat, leg.alightStop!.lng),
+                width: 24,
+                height: 24,
+                child: Container(
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: color, width: 3),
+                  ),
+                ),
               ),
-              width: 30,
-              height: 30,
-              child: const _RoutePinBadge(
-                label: 'A',
-                color: NoPontoColors.accentGreen,
-              ),
-            ),
-          );
-          plannedMarkers.add(
-            fm.Marker(
-              point: ll.LatLng(
-                routingState.plan!.destLat,
-                routingState.plan!.destLng,
-              ),
-              width: 30,
-              height: 30,
-              child: const _RoutePinBadge(
-                label: 'B',
-                color: NoPontoColors.accentBlue,
-              ),
-            ),
-          );
+            );
+          }
         }
       }
 
-      return fm.FlutterMap(
-        key: const ValueKey('noponto-main-map'),
-        mapController: _mapController,
-        options: fm.MapOptions(
-          initialCenter: ll.LatLng(mapState.userLat, mapState.userLng),
-          initialZoom: 14.6,
-          maxZoom: 18.0,
-          minZoom: 11.0,
-          backgroundColor: palette.mapBackground,
-          interactionOptions: const fm.InteractionOptions(
-            flags: fm.InteractiveFlag.all & ~fm.InteractiveFlag.rotate,
+      if (routingState.plan != null) {
+        plannedMarkers.add(
+          fm.Marker(
+            point: ll.LatLng(
+              routingState.plan!.originLat,
+              routingState.plan!.originLng,
+            ),
+            width: 30,
+            height: 30,
+            child: const _RoutePinBadge(
+              label: 'A',
+              color: NoPontoColors.accentGreen,
+            ),
           ),
-          onPositionChanged: (camera, hasGesture) {
-            if (hasGesture) {
-              _lastUserGestureMs = DateTime.now().millisecondsSinceEpoch;
-              _userTookCameraControl = true;
+        );
+        plannedMarkers.add(
+          fm.Marker(
+            point: ll.LatLng(
+              routingState.plan!.destLat,
+              routingState.plan!.destLng,
+            ),
+            width: 30,
+            height: 30,
+            child: const _RoutePinBadge(
+              label: 'B',
+              color: NoPontoColors.accentBlue,
+            ),
+          ),
+        );
+      }
+    }
 
-              // Se o usuário arrastou (pan) o mapa para qualquer lado, solta o follow na hora.
-              // Se apenas deu zoom (scroll/pinch), mantém o zoom escolhido sem voltar!
-              final prev = _lastKnownCameraCenter;
-              if (prev != null && _followingVehiclePrefix != null) {
-                final movedLat = (camera.center.latitude - prev.latitude).abs();
-                final movedLng = (camera.center.longitude - prev.longitude).abs();
-                if (movedLat > 0.00012 || movedLng > 0.00012) {
-                  _followingVehiclePrefix = null;
-                }
+    return fm.FlutterMap(
+      key: const ValueKey('noponto-main-map'),
+      mapController: _mapController,
+      options: fm.MapOptions(
+        initialCenter: ll.LatLng(mapState.userLat, mapState.userLng),
+        initialZoom: 14.6,
+        maxZoom: 18.0,
+        minZoom: 11.0,
+        backgroundColor: palette.mapBackground,
+        interactionOptions: const fm.InteractionOptions(
+          flags: fm.InteractiveFlag.all & ~fm.InteractiveFlag.rotate,
+        ),
+        onPositionChanged: (camera, hasGesture) {
+          if (hasGesture) {
+            _lastUserGestureMs = DateTime.now().millisecondsSinceEpoch;
+            _userTookCameraControl = true;
+
+            final prev = _lastKnownCameraCenter;
+            if (prev != null && _followingVehiclePrefix != null) {
+              final movedLat = (camera.center.latitude - prev.latitude).abs();
+              final movedLng = (camera.center.longitude - prev.longitude).abs();
+              if (movedLat > 0.00012 || movedLng > 0.00012) {
+                _followingVehiclePrefix = null;
               }
             }
-            _lastKnownCameraCenter = camera.center;
+          }
+          _lastKnownCameraCenter = camera.center;
 
-            if ((camera.zoom - _clusterZoomNotifier.value).abs() >= 0.45) {
-              _clusterZoomNotifier.value = camera.zoom;
-            }
-            final b = camera.visibleBounds;
-            _scheduleViewportRefresh(b.south, b.north, b.west, b.east);
-          },
-        ),
-        children: [
-          // 1. Camada ÚNICA rápida com cache em disco + paleta colorida Uber (1 passe GPU)
-          RepaintBoundary(
-            child: ColorFiltered(
-              colorFilter: ColorFilter.matrix(
-                isDark ? _uberDarkColorMatrix : _uberLightColorMatrix,
-              ),
-              child: fm.TileLayer(
-                urlTemplate: AppConfig.desktopColorfulTileUrl,
-                tileProvider: _cachedTileProvider,
-                maxNativeZoom: 18,
-                keepBuffer: 2,
-                panBuffer: 1,
-                tileDisplay: const fm.TileDisplay.instantaneous(),
-              ),
+          if ((camera.zoom - _clusterZoomNotifier.value).abs() >= 0.45) {
+            _clusterZoomNotifier.value = camera.zoom;
+          }
+          final b = camera.visibleBounds;
+          _scheduleViewportRefresh(b.south, b.north, b.west, b.east);
+        },
+      ),
+      children: [
+        RepaintBoundary(
+          child: ColorFiltered(
+            colorFilter: ColorFilter.matrix(
+              isDark ? _uberDarkColorMatrix : _uberLightColorMatrix,
+            ),
+            child: fm.TileLayer(
+              urlTemplate: AppConfig.desktopColorfulTileUrl,
+              tileProvider: _cachedTileProvider,
+              maxNativeZoom: 18,
+              keepBuffer: 2,
+              panBuffer: 1,
+              tileDisplay: const fm.TileDisplay.instantaneous(),
             ),
           ),
-
-          // 2. Traçado colorido da rota selecionada OU rota multimodal Ponto A -> Ponto B
-          if (plannedPolylines.isNotEmpty)
-            RepaintBoundary(
-              child: fm.PolylineLayer(polylines: plannedPolylines),
-            )
-          else if (routePoints.length >= 2)
-            RepaintBoundary(
-              child: fm.PolylineLayer(
-                polylines: [
-                  fm.Polyline(
-                    points: routePoints,
-                    strokeWidth: 9.0,
-                    color: palette.routeActiveColor.withValues(alpha: 0.25),
-                  ),
-                  fm.Polyline(
-                    points: routePoints,
-                    strokeWidth: 4.5,
-                    color: palette.routeActiveColor,
-                  ),
-                ],
-              ),
-            ),
-
-          if (plannedMarkers.isNotEmpty)
-            RepaintBoundary(
-              child: fm.MarkerLayer(markers: plannedMarkers),
-            ),
-
-          // 3. Radar de Paradas com clustering ultra-rápido O(N) (< 0,1ms)
+        ),
+        if (plannedPolylines.isNotEmpty)
           RepaintBoundary(
-            child: ValueListenableBuilder<double>(
-              valueListenable: _clusterZoomNotifier,
-              builder: (_, zoom, __) {
-                final clusters = FastStopClusterer.cluster(
-                  stops: mapState.mapStops,
-                  zoom: zoom,
-                );
-                return fm.MarkerLayer(
-                  markers: [
-                    // Localização do usuário (ponto azul pulsante estilo Google/Uber)
-                    fm.Marker(
-                      point: ll.LatLng(mapState.userLat, mapState.userLng),
-                      width: 24,
-                      height: 24,
+            child: fm.PolylineLayer(polylines: plannedPolylines),
+          )
+        else if (routePoints.length >= 2)
+          RepaintBoundary(
+            child: fm.PolylineLayer(
+              polylines: [
+                fm.Polyline(
+                  points: routePoints,
+                  strokeWidth: 9.0,
+                  color: palette.routeActiveColor.withValues(alpha: 0.25),
+                ),
+                fm.Polyline(
+                  points: routePoints,
+                  strokeWidth: 4.5,
+                  color: palette.routeActiveColor,
+                ),
+              ],
+            ),
+          ),
+        if (plannedMarkers.isNotEmpty)
+          RepaintBoundary(
+            child: fm.MarkerLayer(markers: plannedMarkers),
+          ),
+        RepaintBoundary(
+          child: ValueListenableBuilder<double>(
+            valueListenable: _clusterZoomNotifier,
+            builder: (_, zoom, __) {
+              final clusters = FastStopClusterer.cluster(
+                stops: mapState.mapStops,
+                zoom: zoom,
+              );
+              return fm.MarkerLayer(
+                markers: [
+                  fm.Marker(
+                    point: ll.LatLng(mapState.userLat, mapState.userLng),
+                    width: 24,
+                    height: 24,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: NoPontoColors.accentBlue.withValues(alpha: 0.22),
+                      ),
+                      alignment: Alignment.center,
                       child: Container(
+                        width: 13,
+                        height: 13,
                         decoration: BoxDecoration(
+                          color: NoPontoColors.accentBlue,
                           shape: BoxShape.circle,
-                          color: NoPontoColors.accentBlue.withValues(alpha: 0.22),
-                        ),
-                        alignment: Alignment.center,
-                        child: Container(
-                          width: 13,
-                          height: 13,
-                          decoration: BoxDecoration(
-                            color: NoPontoColors.accentBlue,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 2.4),
-                          ),
+                          border: Border.all(color: Colors.white, width: 2.4),
                         ),
                       ),
                     ),
-                    ...clusters.map((item) {
-                      if (item.isCluster) {
-                        return fm.Marker(
-                          point: ll.LatLng(item.lat, item.lng),
-                          width: 36,
-                          height: 36,
-                          child: GestureDetector(
-                            onTap: () {
-                              _followingVehiclePrefix = null;
-                              _userTookCameraControl = true;
-                              _moveCamera(
-                                item.lat,
-                                item.lng,
-                                zoom: (zoom + 1.5).clamp(12.0, 17.0),
-                                preserveCloserZoom: false,
-                              );
-                            },
-                            child: Container(
-                              decoration: BoxDecoration(
-                                color: palette.cardSurfaceElevated,
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: palette.liveGreen,
-                                  width: 2,
-                                ),
-                                boxShadow: const [
-                                  BoxShadow(
-                                    color: Color(0x44000000),
-                                    blurRadius: 6,
-                                  ),
-                                ],
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                '${item.stops.length}',
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.onSurface,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                        );
-                      }
-
-                      final stop = item.singleStop;
-                      final selected = mapState.activeStop?.code == stop.code;
+                  ),
+                  ...clusters.map((item) {
+                    if (item.isCluster) {
                       return fm.Marker(
-                        point: ll.LatLng(stop.lat, stop.lng),
-                        width: selected ? 26 : 18,
-                        height: selected ? 26 : 18,
+                        point: ll.LatLng(item.lat, item.lng),
+                        width: 36,
+                        height: 36,
                         child: GestureDetector(
-                          onTap: () => ref
-                              .read(mapStateProvider.notifier)
-                              .selectStop(stop),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 180),
+                          onTap: () {
+                            _followingVehiclePrefix = null;
+                            _userTookCameraControl = true;
+                            _moveCamera(
+                              item.lat,
+                              item.lng,
+                              zoom: (zoom + 1.5).clamp(12.0, 17.0),
+                              preserveCloserZoom: false,
+                            );
+                          },
+                          child: Container(
                             decoration: BoxDecoration(
-                              color: selected
-                                  ? palette.liveGreen
-                                  : palette.pillSurface,
+                              color: palette.cardSurfaceElevated,
                               shape: BoxShape.circle,
                               border: Border.all(
-                                color: selected
-                                    ? Colors.white
-                                    : palette.transitBlue,
-                                width: selected ? 2.8 : 2.2,
+                                color: palette.liveGreen,
+                                width: 2,
                               ),
                               boxShadow: const [
                                 BoxShadow(
-                                  color: Color(0x40000000),
-                                  blurRadius: 4,
+                                  color: Color(0x44000000),
+                                  blurRadius: 6,
                                 ),
                               ],
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              '${item.stops.length}',
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.onSurface,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
                             ),
                           ),
                         ),
                       );
-                    }),
-                  ],
-                );
-              },
-            ),
-          ),
+                    }
 
-          // 4. Ônibus 3D interpolados a 60fps isolados em ValueListenableBuilder + RepaintBoundary
-          RepaintBoundary(
-            child: ValueListenableBuilder<Map<String, InterpolatedPose>>(
-              valueListenable: _posesNotifier,
-              builder: (_, poses, __) {
-                if (poses.isEmpty) return const SizedBox.shrink();
-                final now = DateTime.now();
-                return fm.MarkerLayer(
-                  markers: poses.entries.map((entry) {
-                    final track = _vehicleTracks[entry.key];
-                    final source = track?.source ?? 'official';
-                    final freshness = FreshnessHelper.resolveLevel(
-                      track?.lastSeenAt,
-                      now,
-                      source: source,
-                    );
+                    final stop = item.singleStop;
+                    final selected = mapState.activeStop?.code == stop.code;
                     return fm.Marker(
-                      point: ll.LatLng(entry.value.lat, entry.value.lng),
-                      width: 96,
-                      height: 78,
-                      child: BusMarker3D(
-                        bearing: entry.value.bearing,
-                        label: entry.key,
-                        freshness: freshness,
-                        isSimulated: source == 'simulated',
-                        isSelected: _followingVehiclePrefix == entry.key,
-                        onTap: () {
-                          if (_followingVehiclePrefix == entry.key) {
-                            _followingVehiclePrefix = null;
-                          } else {
-                            _followingVehiclePrefix = entry.key;
-                            // Mantém exatamente o zoom atual escolhido pelo usuário
-                            _moveCamera(entry.value.lat, entry.value.lng);
-                          }
-                        },
+                      point: ll.LatLng(stop.lat, stop.lng),
+                      width: selected ? 26 : 18,
+                      height: selected ? 26 : 18,
+                      child: GestureDetector(
+                        onTap: () => ref
+                            .read(mapStateProvider.notifier)
+                            .selectStop(stop),
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 180),
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? palette.liveGreen
+                                : palette.pillSurface,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: selected
+                                  ? Colors.white
+                                  : palette.transitBlue,
+                              width: selected ? 2.8 : 2.2,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x40000000),
+                                blurRadius: 4,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     );
-                  }).toList(),
-                );
-              },
-            ),
+                  }),
+                ],
+              );
+            },
           ),
-        ],
-      );
+        ),
+        RepaintBoundary(
+          child: ValueListenableBuilder<Map<String, InterpolatedPose>>(
+            valueListenable: _posesNotifier,
+            builder: (_, poses, __) {
+              if (poses.isEmpty) return const SizedBox.shrink();
+              final now = DateTime.now();
+              return fm.MarkerLayer(
+                markers: poses.entries.map((entry) {
+                  final track = _vehicleTracks[entry.key];
+                  final source = track?.source ?? 'official';
+                  final freshness = FreshnessHelper.resolveLevel(
+                    track?.lastSeenAt,
+                    now,
+                    source: source,
+                  );
+                  return fm.Marker(
+                    point: ll.LatLng(entry.value.lat, entry.value.lng),
+                    width: 96,
+                    height: 78,
+                    child: BusMarker3D(
+                      bearing: entry.value.bearing,
+                      label: entry.key,
+                      freshness: freshness,
+                      isSimulated: source == 'simulated',
+                      isSelected: _followingVehiclePrefix == entry.key,
+                      onTap: () {
+                        if (_followingVehiclePrefix == entry.key) {
+                          _followingVehiclePrefix = null;
+                        } else {
+                          _followingVehiclePrefix = entry.key;
+                          _moveCamera(entry.value.lat, entry.value.lng);
+                        }
+                      },
+                    ),
+                  );
+                }).toList(),
+              );
+            },
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -798,6 +805,17 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     final activeTrip = ref.watch(tripControllerProvider);
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final palette = context.npColors;
+
+    ref.listen<AppUpdateState>(appUpdateProvider, (previous, next) {
+      if (next.pendingChangelog != null ||
+          (next.shouldPromptUpdate && next.availableRelease != null)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _presentPendingModals(next);
+          }
+        });
+      }
+    });
 
     ref.listen<RoutingUiState>(routingProvider, (previous, next) {
       final prevPlan = previous?.plan;
@@ -829,10 +847,7 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
 
           return Stack(
             children: [
-              // 1. Mapa full-screen colorido (Uber Dark & Uber Light)
               _buildMapWidget(mapState, routingState, isDark),
-
-              // 1b. Mira central quando o usuário escolhe "Definir local no mapa"
               if (routingState.pickingTarget != null) ...[
                 IgnorePointer(
                   child: Center(
@@ -935,8 +950,6 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
                   ),
                 ),
               ],
-
-              // 2. Barra de busca orgânica Material You 3 + pílulas de favoritos
               if (routingState.pickingTarget == null)
                 Positioned(
                   top: 0,
@@ -950,11 +963,10 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
                       onFavoriteTap: _onFavoriteTap,
                       onStarterHintTap: (q) =>
                           _openSearchSheet(initialQuery: q),
+                      onSettingsTap: () => showAppSettingsSheet(context),
                     ),
                   ),
                 ),
-
-              // 3. Banner discreto de Modo Offline
               if (mapState.isOffline)
                 Positioned(
                   top: MediaQuery.of(context).padding.top + 118,
@@ -985,8 +997,6 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
                     ),
                   ),
                 ),
-
-              // 4. Chip discreto "Seguindo ônibus" + botão orgânico de centralizar no usuário
               if (activeTrip == null)
                 Positioned(
                   right: 18,
@@ -1042,8 +1052,6 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
                     ],
                   ),
                 ),
-
-              // 5. Navegação Guiada / Opções Multimodais A->B / Copiloto / Gaveta 3 níveis
               if (routingState.pickingTarget != null)
                 const SizedBox.shrink()
               else if (routingState.isNavigating)
@@ -1102,6 +1110,18 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
                         _followingVehiclePrefix = null;
                         _moveCamera(stop.lat, stop.lng, zoom: 16.3);
                       },
+                      onPlanRouteToStop: (stop) {
+                        _followingVehiclePrefix = null;
+                        ref
+                            .read(routingProvider.notifier)
+                            .planRouteToStop(stop);
+                      },
+                      onFocusCoordinates: (lat, lng) {
+                        _followingVehiclePrefix = null;
+                        _userTookCameraControl = true;
+                        _moveCamera(lat, lng, zoom: 16.0);
+                      },
+                      onOpenSettings: () => showAppSettingsSheet(context),
                     ),
                   ),
                 ),

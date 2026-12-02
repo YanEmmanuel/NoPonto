@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
@@ -26,8 +25,6 @@ android {
 
     buildTypes {
         release {
-            // Desativa R8/shrinking para evitar remoção de classes usadas via reflection
-            // por plugins (flutter_local_notifications, geolocator, sqflite, home_widget).
             isMinifyEnabled = false
             isShrinkResources = false
             signingConfig = signingConfigs.getByName("debug")

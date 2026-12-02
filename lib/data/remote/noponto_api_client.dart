@@ -17,7 +17,6 @@ class UnifiedSearchResult {
   final List<TransitStop> stops;
 }
 
-/// Client HTTP (Dio) apontando EXCLUSIVAMENTE para a API NestJS do NoPonto.
 class NoPontoApiClient {
   NoPontoApiClient({Dio? dio})
       : _dio = dio ??
@@ -145,7 +144,6 @@ class NoPontoApiClient {
     return response.data ?? const {};
   }
 
-  /// POST /v1/routing/plan — Motor Multimodal Ponto A -> Ponto B
   Future<RoutePlanResponse> planRoute({
     required double originLat,
     required double originLng,
@@ -171,7 +169,6 @@ class NoPontoApiClient {
     return RoutePlanResponse.fromJson(response.data ?? const {});
   }
 
-  /// GET /v1/routing/places — Autocomplete de endereços e locais via backend
   Future<List<PlaceSuggestion>> searchPlaces(
     String query, {
     double? lat,

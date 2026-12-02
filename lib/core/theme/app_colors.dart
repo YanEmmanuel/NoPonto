@@ -1,25 +1,19 @@
 import 'package:flutter/material.dart';
 
-/// Paleta oficial do NoPonto combinando:
-/// - Cores do mapa & mobilidade do Uber (Dark & Light)
-/// - Superfícies tonais orgânicas do Material You 3 (Google)
 class NoPontoColors {
   const NoPontoColors._();
 
-  // Acentos semânticos estilo Uber + Material You 3
-  static const Color accentGreen = Color(0xFF06C167); // Uber Emerald (Ao vivo)
+  static const Color accentGreen = Color(0xFF06C167);
   static const Color accentGreenDark = Color(0xFF05A357);
-  static const Color accentBlue = Color(0xFF276EF1); // Uber Transit Blue
-  static const Color accentAmber = Color(0xFFFFC043); // Sinal instável / Alerta
-  static const Color accentCoral = Color(0xFFFF5A5F); // Lotado / Ocorrência
+  static const Color accentBlue = Color(0xFF276EF1);
+  static const Color accentAmber = Color(0xFFFFC043);
+  static const Color accentCoral = Color(0xFFFF5A5F);
 
-  // Compatibilidade legada
   static const Color oledBlack = Color(0xFF0E131A);
   static const Color oledSurface = Color(0xFF171E28);
   static const Color oledBorder = Color(0xFF263140);
 }
 
-/// ThemeExtension Material You 3 com superfícies tonais orgânicas (sem bordas duras).
 @immutable
 class NoPontoPalette extends ThemeExtension<NoPontoPalette> {
   const NoPontoPalette({
@@ -54,7 +48,6 @@ class NoPontoPalette extends ThemeExtension<NoPontoPalette> {
   final Color transitBlueContainer;
   final Color mutedText;
 
-  /// Uber Light + Material You 3 Orgânico (tons quentes e limpos estilo Google Maps)
   static const light = NoPontoPalette(
     mapBackground: Color(0xFFF2F1ED),
     sheetSurface: Color(0xFFFAFBF8),
@@ -72,7 +65,6 @@ class NoPontoPalette extends ThemeExtension<NoPontoPalette> {
     mutedText: Color(0xFF5A6470),
   );
 
-  /// Uber Dark + Material You 3 Orgânico (slate-navy profundo + tons esmeralda e azul)
   static const dark = NoPontoPalette(
     mapBackground: Color(0xFF111720),
     sheetSurface: Color(0xFF12171F),

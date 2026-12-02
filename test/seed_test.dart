@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:noponto/data/models/sync_bundle.dart';
 
 void main() {
-  test('pacote embutido de paradas e linhas é válido', () {
+  test('bundled stops and routes seed file is valid', () {
     final json = jsonDecode(File('assets/seed/bundle.json').readAsStringSync())
         as Map<String, dynamic>;
     final b = SyncBundle.fromJson(json);

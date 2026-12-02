@@ -129,7 +129,7 @@ class OrderedRouteStop {
   final String code;
   final int stopSequence;
   final double distanceMeters;
-  final String direction; // 'outbound' | 'inbound'
+  final String direction;
   final String name;
   final String? nickname;
   final String address;

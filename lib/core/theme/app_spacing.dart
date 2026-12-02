@@ -1,4 +1,3 @@
-/// Constantes de espaçamento e raios orgânicos (Material You 3 Expressive).
 class AppSpacing {
   const AppSpacing._();
 
@@ -14,6 +13,5 @@ class AppSpacing {
   static const double radiusSheet = 28;
   static const double radiusPill = 999;
 
-  /// Largura máxima ergonômica para sobreposições em telas desktop/tablet.
   static const double maxOverlayWidth = 430;
 }

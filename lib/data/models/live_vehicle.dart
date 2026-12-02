@@ -53,19 +53,19 @@ class LiveVehicle {
   final double lng;
   final double bearing;
   final double speedKmh;
-  final String direction; // 'outbound' | 'inbound'
-  final String? directionLabel; // ex: "→ Terminal do Varadouro"
+  final String direction;
+  final String? directionLabel;
   final double distMeters;
   final double shapeProgress;
   final DateTime lastSeenAt;
   final DateTime lastMovedAt;
-  final String freshness; // 'live' | 'delayed' | 'stale'
-  final String source; // 'official' | 'crowd' | 'simulated'
-  final String? occupancy; // 'empty' | 'moderate' | 'full'
-  final String? acStatus; // 'cold' | 'broken'
-  final String? incident; // 'broken_down' | 'skipped_stop'
-  final String? trafficCondition; // 'free' | 'moderate' | 'heavy'
-  final String? scheduledDepartureLabel; // ex: "07:30"
+  final String freshness;
+  final String source;
+  final String? occupancy;
+  final String? acStatus;
+  final String? incident;
+  final String? trafficCondition;
+  final String? scheduledDepartureLabel;
   final List<VehicleStopEtaModel> nextStopEtas;
 
   bool get isSimulated => source == 'simulated';

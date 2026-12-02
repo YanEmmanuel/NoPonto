@@ -14,7 +14,45 @@ import 'package:noponto/data/models/transit_stop.dart';
 import 'package:noponto/features/map/providers/app_providers.dart';
 import 'package:noponto/features/trip/alighting_alarm_service.dart';
 import 'package:noponto/features/trip/trip_state.dart';
+import 'package:noponto/features/updates/app_changelog.dart';
+import 'package:noponto/features/updates/app_update_provider.dart';
+import 'package:noponto/features/updates/app_update_service.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _FakeAppUpdateService extends AppUpdateService {
+  _FakeAppUpdateService({
+    this.currentVersion = '0.4.0',
+    this.lastSeenVersion = '0.4.0',
+    this.latestRelease,
+  });
+
+  final String currentVersion;
+  String? lastSeenVersion;
+  String? dismissedVersion;
+  final ReleaseInfo? latestRelease;
+
+  @override
+  Future<String> getCurrentVersion() async => currentVersion;
+
+  @override
+  Future<ReleaseInfo?> fetchLatestRelease() async => latestRelease;
+
+  @override
+  Future<String?> getLastSeenVersion() async => lastSeenVersion;
+
+  @override
+  Future<void> setLastSeenVersion(String version) async {
+    lastSeenVersion = version;
+  }
+
+  @override
+  Future<String?> getDismissedUpdateVersion() async => dismissedVersion;
+
+  @override
+  Future<void> setDismissedUpdateVersion(String version) async {
+    dismissedVersion = version;
+  }
+}
 
 void main() {
   setUpAll(() {
@@ -23,7 +61,7 @@ void main() {
   });
 
   group('PolylineInterpolator', () {
-    test('interpola suavemente no ponto médio da polilinha com bearing válido', () {
+    test('interpolates smoothly at polyline midpoint with valid bearing', () {
       final interpolator = PolylineInterpolator([
         [-34.88120, -7.11501],
         [-34.87980, -7.11610],
@@ -40,8 +78,8 @@ void main() {
     });
   });
 
-  group('FreshnessHelper (Anti-Fantasmas)', () {
-    test('diferencia live, comunitário, sem sinal, tabela e simulação', () {
+  group('FreshnessHelper', () {
+    test('distinguishes live, crowd, delayed, scheduled and simulated feeds', () {
       final now = DateTime.utc(2026, 12, 1, 22, 0, 0);
 
       expect(
@@ -88,7 +126,6 @@ void main() {
         FreshnessHelper.formatLabel(null, now),
         'Previsto (tabela)',
       );
-      // Simulado nunca se disfarça de live
       expect(
         FreshnessHelper.resolveLevel(now, now, source: 'simulated'),
         SignalFreshnessLevel.simulated,
@@ -106,8 +143,84 @@ void main() {
     });
   });
 
-  group('Modo Viagem: Alarme de Desembarque & Integração', () {
-    test('dispara em <= 2 paradas OU <= 400m e nunca dispara duas vezes', () {
+  group('AppUpdateService and AppChangelog', () {
+    test('compares semantic versions accurately', () {
+      expect(isNewerVersion('v0.4.0', '0.3.5'), isTrue);
+      expect(isNewerVersion('v0.3.10', '0.3.5'), isTrue);
+      expect(isNewerVersion('1.0.0', '0.9.9'), isTrue);
+      expect(isNewerVersion('v0.4.0', '0.4.0+9'), isFalse);
+      expect(isNewerVersion('v0.3.4', '0.3.5'), isFalse);
+      expect(isNewerVersion('invalid', '0.4.0'), isFalse);
+    });
+
+    test('parses GitHub release payload and picks APK download URL', () {
+      final release = ReleaseInfo.fromGitHubJson({
+        'tag_name': 'v0.4.1',
+        'name': 'NoPonto v0.4.1',
+        'body': '- Bug fixes\n- Faster map',
+        'html_url': 'https://github.com/YanEmmanuel/NoPonto/releases/tag/v0.4.1',
+        'assets': [
+          {
+            'name': 'checksums.txt',
+            'browser_download_url': 'https://example.com/checksums.txt',
+            'size': 256,
+          },
+          {
+            'name': 'NoPonto-v0.4.1-android.apk',
+            'browser_download_url':
+                'https://github.com/YanEmmanuel/NoPonto/releases/download/v0.4.1/NoPonto-v0.4.1-android.apk',
+            'size': 26214400,
+          },
+        ],
+      });
+
+      expect(release.version, '0.4.1');
+      expect(release.assetName, 'NoPonto-v0.4.1-android.apk');
+      expect(release.downloadUrl, endsWith('.apk'));
+      expect(release.formattedAssetSize, '25,0 MB');
+    });
+
+    test('resolves bundled changelog entry for current version', () {
+      final entry = AppChangelog.forVersion('v0.4.0+9');
+      expect(entry.version, '0.4.0');
+      expect(entry.features, isNotEmpty);
+      expect(entry.fixes, isNotEmpty);
+    });
+
+    test('triggers changelog on version upgrade and detects remote update', () async {
+      final fakeService = _FakeAppUpdateService(
+        currentVersion: '0.4.0',
+        lastSeenVersion: '0.3.5',
+        latestRelease: const ReleaseInfo(
+          tagName: 'v0.4.1',
+          version: '0.4.1',
+          title: 'NoPonto v0.4.1',
+          body: '- New release',
+          htmlUrl: 'https://github.com/YanEmmanuel/NoPonto/releases/tag/v0.4.1',
+          downloadUrl:
+              'https://github.com/YanEmmanuel/NoPonto/releases/download/v0.4.1/NoPonto-v0.4.1-android.apk',
+        ),
+      );
+      final notifier = AppUpdateNotifier(fakeService);
+      await notifier.initialize();
+
+      expect(notifier.state.pendingChangelog, isNotNull);
+      expect(notifier.state.pendingChangelog!.version, '0.4.0');
+      expect(notifier.state.hasUpdate, isTrue);
+      expect(notifier.state.shouldPromptUpdate, isTrue);
+
+      await notifier.markChangelogSeen();
+      expect(notifier.state.pendingChangelog, isNull);
+      expect(fakeService.lastSeenVersion, '0.4.0');
+
+      await notifier.dismissVersion('0.4.1');
+      expect(notifier.state.shouldPromptUpdate, isFalse);
+      expect(fakeService.dismissedVersion, '0.4.1');
+    });
+  });
+
+  group('Trip Mode: Alighting Alarm and Integration Timer', () {
+    test('triggers according to configured stop threshold and never twice', () {
       expect(
         shouldTriggerAlightingAlarm(
           stopsRemaining: 5,
@@ -134,6 +247,24 @@ void main() {
       );
       expect(
         shouldTriggerAlightingAlarm(
+          stopsRemaining: 3,
+          remainingMeters: 900,
+          alreadyTriggered: false,
+          stopThreshold: 3,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldTriggerAlightingAlarm(
+          stopsRemaining: 2,
+          remainingMeters: 350,
+          alreadyTriggered: false,
+          stopThreshold: 1,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldTriggerAlightingAlarm(
           stopsRemaining: 1,
           remainingMeters: 120,
           alreadyTriggered: true,
@@ -142,7 +273,7 @@ void main() {
       );
     });
 
-    test('cronômetro de integração sobrevive a serialização no SQLite', () async {
+    test('persists integration countdown across SQLite serialization', () async {
       final db = LocalSqliteDatabase(customPath: inMemoryDatabasePath);
       final boarded = DateTime.utc(2026, 12, 1, 21, 0, 0);
       final trip = ActiveTripState(
@@ -175,8 +306,8 @@ void main() {
     });
   });
 
-  group('SQLite Offline: Favoritos e busca por código de parada', () {
-    test('CRUD de favoritos e busca offline por código P1582', () async {
+  group('Offline SQLite: Favorites and Stop Code Search', () {
+    test('handles favorites CRUD and offline search by stop code P1582', () async {
       final db = LocalSqliteDatabase(customPath: inMemoryDatabasePath);
 
       await db.saveBundle(
@@ -252,8 +383,8 @@ void main() {
     });
   });
 
-  group('FastStopClusterer (Performance O(N))', () {
-    test('agrupa paradas próximas em zoom baixo e expande em zoom alto respeitando limite', () {
+  group('FastStopClusterer', () {
+    test('clusters nearby stops at low zoom and expands at high zoom', () {
       final stops = List.generate(
         60,
         (i) => TransitStop(
@@ -261,7 +392,6 @@ void main() {
           name: 'P$i',
           nickname: 'Parada P$i',
           address: 'Av. Epitácio Pessoa, $i',
-          // 50 paradas bem próximas + 10 mais afastadas
           lat: -7.1195 + (i < 50 ? i * 0.00005 : i * 0.003),
           lng: -34.8450 + (i < 50 ? i * 0.00005 : i * 0.003),
         ),
@@ -285,8 +415,8 @@ void main() {
     });
   });
 
-  group('Boot Completo Mobile (390x844) + Concorrência SQLite', () {
-    test('abertura concorrente do LocalSqliteDatabase não falha com table already exists', () async {
+  group('Mobile Boot (390x844) and SQLite Concurrency', () {
+    test('concurrent LocalSqliteDatabase access does not fail', () async {
       final db = LocalSqliteDatabase(customPath: inMemoryDatabasePath);
       final results = await Future.wait([
         db.getFavorites(),
@@ -298,7 +428,8 @@ void main() {
       await db.close();
     });
 
-    testWidgets('NoPontoApp abre em tela de celular (390x844) sem erros ou crashes', (tester) async {
+    testWidgets('NoPontoApp boots cleanly on mobile viewport and opens sheets',
+        (tester) async {
       GoogleFonts.config.allowRuntimeFetching = false;
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1.0;
@@ -312,6 +443,7 @@ void main() {
         ProviderScope(
           overrides: [
             localDbProvider.overrideWithValue(testDb),
+            appUpdateServiceProvider.overrideWithValue(_FakeAppUpdateService()),
           ],
           child: const NoPontoApp(),
         ),
@@ -322,13 +454,75 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.text('🧭 Para onde vamos?'), findsOneWidget);
 
-      // Testa abrir a tela "Para onde vamos?" sem crash de Riverpod
+      await tester.tap(find.byTooltip('Configurações e sobre'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('Versão v0.4.0'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.close_rounded).first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+
       await tester.tap(find.text('🧭 Para onde vamos?'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
 
       expect(tester.takeException(), isNull);
       expect(find.text('Para onde vamos?'), findsOneWidget);
+    });
+
+    testWidgets('shows changelog modal after upgrade and update modal for newer GitHub release',
+        (tester) async {
+      GoogleFonts.config.allowRuntimeFetching = false;
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final testDb = LocalSqliteDatabase(customPath: inMemoryDatabasePath);
+      addTearDown(testDb.close);
+
+      final fakeUpdater = _FakeAppUpdateService(
+        currentVersion: '0.4.0',
+        lastSeenVersion: '0.3.5',
+        latestRelease: const ReleaseInfo(
+          tagName: 'v0.4.1',
+          version: '0.4.1',
+          title: 'NoPonto v0.4.1',
+          body: '- Better live tracking\n- Stability fixes',
+          htmlUrl: 'https://github.com/YanEmmanuel/NoPonto/releases/tag/v0.4.1',
+          downloadUrl:
+              'https://github.com/YanEmmanuel/NoPonto/releases/download/v0.4.1/NoPonto-v0.4.1-android.apk',
+          assetName: 'NoPonto-v0.4.1-android.apk',
+          assetSizeBytes: 25165824,
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            localDbProvider.overrideWithValue(testDb),
+            appUpdateServiceProvider.overrideWithValue(fakeUpdater),
+          ],
+          child: const NoPontoApp(),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('NoPonto atualizado!'), findsOneWidget);
+      expect(find.text('Entendi, vamos lá!'), findsOneWidget);
+
+      await tester.tap(find.text('Entendi, vamos lá!'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(tester.takeException(), isNull);
+      expect(find.text('Nova versão disponível!'), findsOneWidget);
+      expect(find.text('Baixar nova versão'), findsOneWidget);
     });
   });
 }

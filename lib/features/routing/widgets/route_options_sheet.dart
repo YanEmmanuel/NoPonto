@@ -9,10 +9,6 @@ import '../../../core/utils/freshness_helper.dart';
 import '../../../data/models/planned_route.dart';
 import '../routing_provider.dart';
 
-/// Painel comparativo estilo UberX/Comfort para escolha da melhor opção Ponto A -> Ponto B:
-/// - Badges: ⚡ Mais Rápido · 🚶 Menos Caminhada · 📡 GPS Ativo
-/// - Chegada estimada, tempo total, cadeia de trechos (🚶 3m → 🚌 510 → 🚶 2m),
-///   selo de 💸 Integração Gratuita e aviso de horário ideal para sair de casa.
 class RouteOptionsSheet extends ConsumerWidget {
   const RouteOptionsSheet({
     super.key,
@@ -68,7 +64,6 @@ class RouteOptionsSheet extends ConsumerWidget {
                   ),
                 ),
 
-              // Cabeçalho Origem -> Destino
               Padding(
                 padding: EdgeInsets.fromLTRB(16, isDesktopRail ? 16 : 6, 12, 10),
                 child: Row(
@@ -202,7 +197,6 @@ class RouteOptionsSheet extends ConsumerWidget {
                   ),
                 ),
 
-              // Rodapé fixo com botão Uber "Iniciar Viagem"
               if (routing.selectedItinerary != null)
                 Container(
                   padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
@@ -297,7 +291,6 @@ class _ItineraryCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Badges de perfil + Tempo total & Chegada
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -387,7 +380,6 @@ class _ItineraryCard extends StatelessWidget {
 
             const SizedBox(height: 11),
 
-            // Cadeia visual dos trechos (🚶 3m → 🚌 510 → 🚶 2m)
             Wrap(
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 5,
@@ -407,7 +399,6 @@ class _ItineraryCard extends StatelessWidget {
 
             const SizedBox(height: 10),
 
-            // Instrução de saída ideal + Selo de Integração Gratuita
             Row(
               children: [
                 Icon(Icons.directions_run_rounded,
@@ -467,7 +458,6 @@ class _ItineraryCard extends StatelessWidget {
               ],
             ),
 
-            // Detalhes passo a passo quando selecionado
             if (selected) ...[
               const SizedBox(height: 12),
               Divider(height: 1, color: np.subtleOutline),

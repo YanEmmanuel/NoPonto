@@ -1,9 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 
-/// Tipografia curada (Skill flutter-frontend-design):
-/// - Display / Títulos / Números de linha & ETA: Plus Jakarta Sans (geométrica, estilo Uber/Google)
-/// - Corpo / Rótulos: DM Sans (orgânica, quente e altamente legível)
 class AppTypography {
   const AppTypography._();
 

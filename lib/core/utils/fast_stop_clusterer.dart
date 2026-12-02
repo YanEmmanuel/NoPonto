@@ -17,10 +17,6 @@ class StopClusterItem {
   TransitStop get singleStop => stops.first;
 }
 
-/// Clustering espacial ultra-rápido em O(N) (< 0,1ms) baseado em grade adaptativa por zoom.
-///
-/// Substitui árvores de widgets pesadas de clustering para manter 60–120fps constantes
-/// mesmo com 3.000+ paradas carregadas no banco offline.
 class FastStopClusterer {
   const FastStopClusterer._();
 
@@ -31,7 +27,6 @@ class FastStopClusterer {
   }) {
     if (stops.isEmpty) return const [];
 
-    // Acima do zoom 15.6 exibe pinos individuais (limitados à área visível)
     if (zoom >= 15.6) {
       return stops
           .take(maxVisibleItems)
@@ -39,7 +34,6 @@ class FastStopClusterer {
           .toList();
     }
 
-    // Tamanho da célula em graus escala com o nível de zoom
     final cellDeg = 0.0045 * math.pow(2, 14.5 - zoom);
     final buckets = <String, List<TransitStop>>{};
 

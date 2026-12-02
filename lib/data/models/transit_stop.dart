@@ -24,13 +24,13 @@ class StopRouteArrival {
   final String shortNumber;
   final String routeName;
   final String terminalName;
-  final String direction; // 'outbound' | 'inbound'
+  final String direction;
   final String? directionLabel;
   final double stopDistanceMeters;
   final String? vehiclePrefix;
   final int? etaSeconds;
   final DateTime? lastSeenAt;
-  final String source; // 'official' | 'crowd' | 'simulated'
+  final String source;
   final DateTime? scheduledDepartureTime;
   final FleetOperatingStatus? fleetStatus;
   final String? occupancy;
@@ -40,7 +40,6 @@ class StopRouteArrival {
   bool get isLive => lastSeenAt != null && etaSeconds != null;
 
   factory StopRouteArrival.fromApiJson(Map<String, dynamic> json) {
-    // Suporta tanto formato /v1/stops/nearby (`nextArrival`) quanto /v1/stops/:code (`liveArrivals` / `scheduledArrivals`)
     final next = json['nextArrival'] as Map<String, dynamic>?;
     final liveList = json['liveArrivals'] as List<dynamic>?;
     final firstLive = (liveList != null && liveList.isNotEmpty)

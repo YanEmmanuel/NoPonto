@@ -14,10 +14,6 @@ class InterpolatedPose {
   final double distMeters;
 }
 
-/// Motor de interpolação suave (60fps) sobre a polilinha real da via (`[lng, lat][]`).
-///
-/// Evita que os ícones de ônibus fiquem "teletransportando" entre os ticks
-/// de 10 segundos enviados pelo WebSocket do backend.
 class PolylineInterpolator {
   PolylineInterpolator(this.coordinates) {
     _cumulativeMeters = <double>[0];
@@ -31,14 +27,12 @@ class PolylineInterpolator {
     totalLengthMeters = acc;
   }
 
-  /// Lista de coordenadas GeoJSON `[lng, lat]`.
   final List<List<double>> coordinates;
   late final List<double> _cumulativeMeters;
   late final double totalLengthMeters;
 
   bool get isEmpty => coordinates.length < 2 || totalLengthMeters <= 0;
 
-  /// Retorna a coordenada exata e o ângulo (`bearing`) em uma dada metragem acumulada.
   InterpolatedPose sampleAtDistance(double targetMeters) {
     if (coordinates.isEmpty) {
       return const InterpolatedPose(lat: 0, lng: 0, bearing: 0, distMeters: 0);
@@ -54,7 +48,6 @@ class PolylineInterpolator {
 
     final clamped = targetMeters.clamp(0.0, totalLengthMeters);
 
-    // Busca binária do segmento da polilinha correspondente à metragem
     int low = 0;
     int high = _cumulativeMeters.length - 1;
     while (low < high - 1) {
@@ -85,7 +78,6 @@ class PolylineInterpolator {
     );
   }
 
-  /// Interpola linearmente duas poses (fallback quando não há polilinha carregada).
   static InterpolatedPose lerpLatLng({
     required double fromLat,
     required double fromLng,

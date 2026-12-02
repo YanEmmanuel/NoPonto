@@ -3,8 +3,6 @@ import 'package:flutter/material.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_spacing.dart';
 
-/// Radar da Parada: só exibe quando há 2 ou mais usuários aguardando,
-/// protegendo a privacidade de quem está sozinho no ponto.
 class StopPresenceBadge extends StatelessWidget {
   const StopPresenceBadge({super.key, required this.waitingCount});
 

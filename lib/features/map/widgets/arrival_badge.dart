@@ -6,11 +6,6 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/freshness_helper.dart';
 import '../providers/app_providers.dart';
 
-/// Selo visual honesto (anti-fantasma):
-/// - GPS ao vivo (`live`): pulso verde + "Atualizado há 6s"
-/// - Sinal instável (`delayed`/`stale`): ponto âmbar + "Sem sinal há 3 min"
-/// - Tabela teórica (`scheduled`): relógio cinza + "Previsto (tabela)"
-/// - Simulação (`simulated`): badge cinza translúcido + "Simulação" (nunca finge ser real)
 class ArrivalBadge extends ConsumerStatefulWidget {
   const ArrivalBadge({
     super.key,

@@ -13,7 +13,6 @@ void main() {
     () {
       WidgetsFlutterBinding.ensureInitialized();
 
-      // Captura erros de framework e plataforma sem matar o app abruptamente no celular
       FlutterError.onError = (details) {
         FlutterError.presentError(details);
       };
@@ -25,7 +24,6 @@ void main() {
         return true;
       };
 
-      // Habilita SQLite nativo (FFI) apenas em Desktop (Linux, Windows e macOS)
       if (!kIsWeb &&
           (defaultTargetPlatform == TargetPlatform.linux ||
               defaultTargetPlatform == TargetPlatform.windows ||

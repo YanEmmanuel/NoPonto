@@ -15,7 +15,6 @@ class FavoritesNotifier extends StateNotifier<List<FavoriteItem>> {
     try {
       state = await _repo.getFavorites();
     } catch (_) {
-      // Banco ainda inicializando ou indisponível: mantém lista segura vazia
     }
   }
 

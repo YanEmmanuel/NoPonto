@@ -30,7 +30,6 @@ class NextBusWidgetProvider : HomeWidgetProvider() {
                 }
                 appWidgetManager.updateAppWidget(widgetId, views)
             } catch (_: Throwable) {
-                // Nunca permite que erro no widget derrube o app principal
             }
         }
     }

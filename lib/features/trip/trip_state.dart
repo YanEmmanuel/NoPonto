@@ -54,7 +54,6 @@ class ActiveTripState {
         .clamp(0.0, 1.0);
   }
 
-  /// Tempo restante da janela de integração tarifária (ex: 120 min do Passe Legal).
   Duration remainingIntegration(DateTime now) {
     final expiresAt = boardedAt.add(Duration(minutes: integrationMinutes));
     final diff = expiresAt.difference(now);

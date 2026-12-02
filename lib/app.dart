@@ -2,8 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/theme/app_theme.dart';
-import 'features/map/providers/app_providers.dart';
 import 'features/map/screens/home_map_screen.dart';
+import 'features/settings/app_preferences_provider.dart';
 
 class NoPontoApp extends ConsumerWidget {
   const NoPontoApp({super.key});
@@ -13,7 +13,9 @@ class NoPontoApp extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final themeMode = ref.watch(themeModeProvider);
+    final themeMode = ref.watch(
+      appPreferencesProvider.select((prefs) => prefs.themeMode),
+    );
 
     return MaterialApp(
       title: 'NoPonto',

@@ -9,8 +9,6 @@ import '../models/sync_bundle.dart';
 import '../models/transit_route.dart';
 import '../models/transit_stop.dart';
 
-/// Banco local SQLite (v2) para abertura instantânea, radar de paradas por viewport,
-/// favoritos locais, cronômetro de integração persistido e modo 100% offline.
 class LocalSqliteDatabase {
   LocalSqliteDatabase({String? customPath}) : _customPath = customPath;
 
@@ -18,8 +16,6 @@ class LocalSqliteDatabase {
   Database? _db;
   Future<Database>? _openingFuture;
 
-  /// Singleton assíncrono com trava contra abertura concorrente (evita `table already exists`
-  /// e `SQLITE_BUSY` quando vários providers acessam o banco no primeiro boot do Android).
   Future<Database> get database {
     if (_db != null && _db!.isOpen) return Future.value(_db!);
     return _openingFuture ??= _openDatabaseSafely();
@@ -122,7 +118,6 @@ class LocalSqliteDatabase {
       try {
         await db.execute(sql);
       } catch (_) {
-        // coluna já existe
       }
     }
 
@@ -221,7 +216,6 @@ class LocalSqliteDatabase {
     });
   }
 
-  /// Radar de paradas por bounding box da viewport atual (100% offline, < 10ms).
   Future<List<TransitStop>> queryStopsInBounds({
     required double minLat,
     required double maxLat,
@@ -401,7 +395,6 @@ class LocalSqliteDatabase {
     return rows.map(TransitRouteSummary.fromSqliteRow).toList();
   }
 
-  /// Pesquisa offline de paradas aceitando código (`P1582` / `PARADA#1582`), nome, apelido ou endereço.
   Future<List<TransitStop>> searchStopsOffline(String query) async {
     final db = await database;
     final trimmed = query.trim();
@@ -497,10 +490,6 @@ class LocalSqliteDatabase {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Favoritos Locais (sem login)
-  // ---------------------------------------------------------------------------
-
   Future<List<FavoriteItem>> getFavorites() async {
     final db = await database;
     final rows = await db.query(
@@ -561,10 +550,6 @@ class LocalSqliteDatabase {
       whereArgs: [kind == FavoriteKind.stop ? 'stop' : 'route', refCode],
     );
   }
-
-  // ---------------------------------------------------------------------------
-  // Persistência do Modo Viagem + Cronômetro de Integração
-  // ---------------------------------------------------------------------------
 
   Future<void> saveActiveTrip(Map<String, Object?> row) async {
     final db = await database;

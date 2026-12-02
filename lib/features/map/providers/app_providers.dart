@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/app_config.dart';
@@ -15,10 +14,6 @@ import '../../../data/remote/noponto_api_client.dart';
 import '../../../data/remote/noponto_socket_client.dart';
 import '../../../data/repositories/transit_repository.dart';
 import '../../widget/home_widget_updater.dart';
-
-// -----------------------------------------------------------------------------
-// Core Data Providers
-// -----------------------------------------------------------------------------
 
 final localDbProvider = Provider<LocalSqliteDatabase>((ref) {
   return LocalSqliteDatabase();
@@ -42,7 +37,6 @@ final transitRepositoryProvider = Provider<TransitRepository>((ref) {
   );
 });
 
-/// Sessão efêmera anônima (sem conta/login) usada para presença na parada e rate limit de reportes.
 final anonymousSessionIdProvider = Provider<String>((ref) {
   final rng = math.Random();
   return List.generate(16, (_) => rng.nextInt(16).toRadixString(16)).join();
@@ -57,22 +51,12 @@ final punctualityProvider =
   return ref.watch(transitRepositoryProvider).fetchPunctuality(routeCode);
 });
 
-// -----------------------------------------------------------------------------
-// Theme (OLED Pure Dark #000000 default) & 1s Clock for Live Counters
-// -----------------------------------------------------------------------------
-
-final themeModeProvider = StateProvider<ThemeMode>((ref) => ThemeMode.dark);
-
 final liveClockProvider = StreamProvider<DateTime>((ref) {
   return Stream<DateTime>.periodic(
     const Duration(seconds: 1),
     (_) => DateTime.now(),
   );
 });
-
-// -----------------------------------------------------------------------------
-// Initial Static Bundle Sync (Background, Non-Blocking)
-// -----------------------------------------------------------------------------
 
 final initialSyncProvider = FutureProvider<SyncResult>((ref) async {
   try {
@@ -94,10 +78,6 @@ final initialSyncProvider = FutureProvider<SyncResult>((ref) async {
   }
 });
 
-// -----------------------------------------------------------------------------
-// Main Map & Bottom Sheet State
-// -----------------------------------------------------------------------------
-
 class MapUiState {
   const MapUiState({
     this.userLat = AppConfig.defaultLat,
@@ -118,7 +98,6 @@ class MapUiState {
   final double userLng;
   final List<TransitStop> nearbyStops;
 
-  /// Todas as paradas visíveis na viewport atual (vindas do SQLite offline para clustering).
   final List<TransitStop> viewportStops;
   final TransitStop? selectedStop;
   final TransitRouteDetails? selectedRoute;
@@ -127,7 +106,7 @@ class MapUiState {
   final int pollingIntervalMs;
   final bool isLoadingRoute;
   final bool isOffline;
-  final String directionFilter; // 'all' | 'outbound' | 'inbound'
+  final String directionFilter;
 
   TransitStop? get activeStop =>
       selectedStop ?? (nearbyStops.isNotEmpty ? nearbyStops.first : null);
@@ -227,7 +206,6 @@ class MapStateNotifier extends StateNotifier<MapUiState> {
         state = state.copyWith(viewportStops: stops);
       }
     } catch (_) {
-      // Ignora erro transitório de leitura offline
     }
   }
 
@@ -263,7 +241,6 @@ class MapStateNotifier extends StateNotifier<MapUiState> {
         );
         await HomeWidgetUpdater.syncFavoriteStopToWidget(keptSelected);
 
-        // Carrega horários oficiais e status da frota da parada mais próxima automaticamente
         final detailed = await _repo.getStopDetails(keptSelected.code);
         if (mounted &&
             detailed != null &&
@@ -282,7 +259,6 @@ class MapStateNotifier extends StateNotifier<MapUiState> {
     state = state.copyWith(selectedStop: stop);
     _repo.joinStopPresence(stop.code, _sessionId);
 
-    // Enriquecimento com /v1/stops/:code (todas as linhas, ETAs, horários e presença)
     final detailed = await _repo.getStopDetails(stop.code);
     if (detailed != null && state.selectedStop?.code == stop.code) {
       final merged = detailed.copyWith(

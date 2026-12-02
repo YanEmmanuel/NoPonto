@@ -6,11 +6,11 @@ import '../../../core/utils/freshness_helper.dart';
 import '../../../data/models/favorite_item.dart';
 import '../../favorites/favorite_editor_sheet.dart';
 import '../../favorites/favorites_provider.dart';
+import '../../settings/app_preferences_provider.dart';
 import '../../trip/trip_controller.dart';
+import '../../updates/app_update_provider.dart';
 import '../providers/app_providers.dart';
 
-/// Barra flutuante orgânica Material You 3 (estilo Google Maps + Uber)
-/// com pílulas tonais de 1 toque e botão suave de tema Dark/Light.
 class FloatingSearchBar extends ConsumerWidget {
   const FloatingSearchBar({
     super.key,
@@ -18,12 +18,14 @@ class FloatingSearchBar extends ConsumerWidget {
     required this.onWhereToTap,
     required this.onFavoriteTap,
     required this.onStarterHintTap,
+    required this.onSettingsTap,
   });
 
   final VoidCallback onSearchTap;
   final VoidCallback onWhereToTap;
   final ValueChanged<FavoriteItem> onFavoriteTap;
   final ValueChanged<String> onStarterHintTap;
+  final VoidCallback onSettingsTap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -33,6 +35,7 @@ class FloatingSearchBar extends ConsumerWidget {
         ref.watch(mapStateProvider.select((s) => s.selectedRoute));
     final favorites = ref.watch(favoritesProvider);
     final activeTrip = ref.watch(tripControllerProvider);
+    final hasUpdate = ref.watch(appUpdateProvider.select((s) => s.hasUpdate));
 
     return SafeArea(
       bottom: false,
@@ -57,7 +60,7 @@ class FloatingSearchBar extends ConsumerWidget {
                       child: SizedBox(
                         height: 52,
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
                           child: Row(
                             children: [
                               if (selectedRoute != null)
@@ -114,10 +117,44 @@ class FloatingSearchBar extends ConsumerWidget {
                               if (selectedRoute != null)
                                 IconButton(
                                   visualDensity: VisualDensity.compact,
-                                  icon: const Icon(Icons.close_rounded, size: 19),
+                                  icon:
+                                      const Icon(Icons.close_rounded, size: 19),
                                   onPressed: () => ref
                                       .read(mapStateProvider.notifier)
                                       .clearSelectedRoute(),
+                                )
+                              else
+                                Stack(
+                                  clipBehavior: Clip.none,
+                                  children: [
+                                    IconButton(
+                                      tooltip: 'Configurações e sobre',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: Icon(
+                                        Icons.tune_rounded,
+                                        size: 20,
+                                        color: palette.mutedText,
+                                      ),
+                                      onPressed: onSettingsTap,
+                                    ),
+                                    if (hasUpdate)
+                                      Positioned(
+                                        right: 7,
+                                        top: 7,
+                                        child: Container(
+                                          width: 8,
+                                          height: 8,
+                                          decoration: BoxDecoration(
+                                            color: NoPontoColors.accentGreen,
+                                            shape: BoxShape.circle,
+                                            border: Border.all(
+                                              color: palette.pillSurface,
+                                              width: 1.5,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                             ],
                           ),
@@ -136,7 +173,7 @@ class FloatingSearchBar extends ConsumerWidget {
                     width: 52,
                     height: 52,
                     child: IconButton(
-                      tooltip: isDark ? 'Uber Light Mode' : 'Uber Dark Mode',
+                      tooltip: isDark ? 'Modo claro' : 'Modo escuro',
                       icon: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 220),
                         child: Icon(
@@ -148,16 +185,15 @@ class FloatingSearchBar extends ConsumerWidget {
                         ),
                       ),
                       onPressed: () {
-                        ref.read(themeModeProvider.notifier).state =
-                            isDark ? ThemeMode.light : ThemeMode.dark;
+                        ref
+                            .read(appPreferencesProvider.notifier)
+                            .toggleDarkLight(isDark);
                       },
                     ),
                   ),
                 ),
               ],
             ),
-
-            // Pílulas orgânicas de acesso rápido
             const SizedBox(height: 10),
             SingleChildScrollView(
               scrollDirection: Axis.horizontal,
@@ -230,7 +266,6 @@ class FloatingSearchBar extends ConsumerWidget {
   }
 }
 
-/// Isola o tick de 1s do cronômetro apenas na pílula ⏱️ Integração.
 class _IntegrationCountdownPill extends ConsumerWidget {
   const _IntegrationCountdownPill({required this.onTap});
 

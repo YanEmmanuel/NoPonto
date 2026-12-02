@@ -8,10 +8,6 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-/// TileProvider com cache em disco NVMe/SSD + memória.
-///
-/// Após o primeiro carregamento de João Pessoa (~200ms via Fastly CDN),
-/// todos os pans e zooms subsequentes carregam em **0ms** direto do disco local.
 class CachedDiskTileProvider extends TileProvider {
   CachedDiskTileProvider({String? userAgent})
       : _dio = Dio(
@@ -96,17 +92,14 @@ class _DiskCachedTileImage extends ImageProvider<_DiskCachedTileImage> {
         final resp = await dio.get<List<int>>(url);
         final data = Uint8List.fromList(resp.data ?? const []);
         if (data.length > 64) {
-          // Persiste em disco sem bloquear o frame atual
           file.writeAsBytes(data, flush: false).ignore();
           final buffer = await ui.ImmutableBuffer.fromUint8List(data);
           return await decode(buffer);
         }
       } catch (_) {
-        // Fallback silencioso para pixel transparente evitando crash/tile de erro
       }
     }
 
-    // PNG 1x1 transparente em caso de falha de rede offline
     final emptyBuffer = await ui.ImmutableBuffer.fromUint8List(_transparentPng);
     return decode(emptyBuffer);
   }

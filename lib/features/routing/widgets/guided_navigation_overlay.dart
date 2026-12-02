@@ -8,8 +8,6 @@ import '../../map/providers/app_providers.dart';
 import '../../trip/alighting_alarm_service.dart';
 import '../routing_provider.dart';
 
-/// Navegação Guiada Passo a Passo (estilo Moovit + Uber):
-/// Guia cada etapa: Caminhada até parada -> Embarque -> Contagem de paradas + Alarme -> Caminhada final.
 class GuidedNavigationOverlay extends ConsumerWidget {
   const GuidedNavigationOverlay({super.key});
 
@@ -28,7 +26,6 @@ class GuidedNavigationOverlay extends ConsumerWidget {
     final isLastStep = stepNum >= totalSteps;
     final mapState = ref.watch(mapStateProvider);
 
-    // Quando está na etapa de ônibus, verifica se há carro acompanhado próximo do desembarque
     int? liveStopsRemaining;
     if (leg.isTransit && leg.alightStop != null && mapState.liveVehicles.isNotEmpty) {
       final bus = mapState.liveVehicles.firstWhere(
@@ -91,7 +88,6 @@ class GuidedNavigationOverlay extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Indicador de progresso das etapas
             Row(
               children: [
                 Container(
@@ -127,7 +123,6 @@ class GuidedNavigationOverlay extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
 
-            // Barra segmentada de progresso
             Row(
               children: List.generate(totalSteps, (i) {
                 final done = i < routing.activeLegIndex;
@@ -152,7 +147,6 @@ class GuidedNavigationOverlay extends ConsumerWidget {
 
             const SizedBox(height: 14),
 
-            // Instrução da etapa atual
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -242,7 +236,6 @@ class GuidedNavigationOverlay extends ConsumerWidget {
 
             const SizedBox(height: 14),
 
-            // Ações de navegação passo a passo
             Row(
               children: [
                 if (routing.activeLegIndex > 0)

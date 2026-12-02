@@ -10,11 +10,12 @@ import '../../data/models/live_vehicle.dart';
 import '../../data/models/transit_route.dart';
 import '../../data/repositories/transit_repository.dart';
 import '../map/providers/app_providers.dart';
+import '../settings/app_preferences_provider.dart';
 import 'alighting_alarm_service.dart';
 import 'trip_state.dart';
 
 class TripController extends StateNotifier<ActiveTripState?> {
-  TripController(this._repo, this._alarmService) : super(null) {
+  TripController(this._repo, this._alarmService, this._ref) : super(null) {
     _vehiclesSub = _repo.liveVehiclesStream.listen(_onVehiclesUpdate);
     _restoreSavedTrip();
   }
@@ -23,15 +24,20 @@ class TripController extends StateNotifier<ActiveTripState?> {
 
   final TransitRepository _repo;
   final AlightingAlarmService _alarmService;
+  final Ref _ref;
   StreamSubscription<VehiclesUpdateEvent>? _vehiclesSub;
   Timer? _crowdsourceTimer;
   Timer? _notificationRefreshTimer;
   List<OrderedRouteStop> _routeStops = const [];
   String _ephemeralSessionId = _generateSessionId();
 
+  int get _stopThreshold =>
+      _ref.read(appPreferencesProvider).alightingAlarmStops;
+
   static String _generateSessionId() {
     final rng = math.Random();
-    final hex = List.generate(12, (_) => rng.nextInt(16).toRadixString(16)).join();
+    final hex =
+        List.generate(12, (_) => rng.nextInt(16).toRadixString(16)).join();
     return 'trip_$hex';
   }
 
@@ -48,7 +54,6 @@ class TripController extends StateNotifier<ActiveTripState?> {
         crowdsourceEnabled: crowdOptIn,
       );
 
-      // Se a janela de integração já expirou há mais de 30 min, limpa a viagem antiga
       final expiresAt = restored.boardedAt.add(
         Duration(minutes: restored.integrationMinutes + 30),
       );
@@ -64,9 +69,7 @@ class TripController extends StateNotifier<ActiveTripState?> {
       }
       _repo.subscribeRouteRealtime(restored.routeCode);
       _startBackgroundTimers();
-    } catch (_) {
-      // Ambiente de teste ou DB ainda não inicializado
-    }
+    } catch (_) {}
   }
 
   Future<bool> _loadCrowdOptIn() async {
@@ -95,7 +98,6 @@ class TripController extends StateNotifier<ActiveTripState?> {
     }
   }
 
-  /// Inicia o Modo Viagem (Copiloto de Embarque) + Cronômetro de Integração Temporal.
   Future<void> startTrip({
     required TransitRouteDetails routeDetails,
     required LiveVehicle vehicle,
@@ -108,7 +110,8 @@ class TripController extends StateNotifier<ActiveTripState?> {
         : null;
     final integrationMinutes =
         overrideIntegrationMinutes ?? cityCfg?.integrationMinutes ?? 120;
-    final cardName = overrideCardName ?? cityCfg?.integrationCardName ?? 'Passe Legal';
+    final cardName =
+        overrideCardName ?? cityCfg?.integrationCardName ?? 'Passe Legal';
     final crowdOptIn = await _loadCrowdOptIn();
 
     _ephemeralSessionId = _generateSessionId();
@@ -167,7 +170,6 @@ class TripController extends StateNotifier<ActiveTripState?> {
     applyVehicleTelemetry(match);
   }
 
-  /// Método público (também usado em testes unitários) para atualizar o progresso da viagem.
   Future<void> applyVehicleTelemetry(LiveVehicle vehicle) async {
     final current = state;
     if (current == null) return;
@@ -190,6 +192,7 @@ class TripController extends StateNotifier<ActiveTripState?> {
       stopsRemaining: stopsRemaining,
       remainingMeters: remainingMeters.clamp(0.0, 999999.0),
       alreadyTriggered: current.alarmTriggered,
+      stopThreshold: _stopThreshold,
     );
 
     final updated = current.copyWith(
@@ -222,6 +225,7 @@ class TripController extends StateNotifier<ActiveTripState?> {
       stopsRemaining: trip.stopsRemaining,
       remainingMeters: trip.remainingMeters,
       alreadyTriggered: trip.alarmTriggered,
+      stopThreshold: _stopThreshold,
     );
     if (shouldTrigger) {
       final updated = trip.copyWith(alarmTriggered: true);
@@ -279,7 +283,6 @@ class TripController extends StateNotifier<ActiveTripState?> {
 
   void _startCrowdsourceTimer() {
     _crowdsourceTimer?.cancel();
-    // Crowdsourcing passivo de GPS ativo apenas no Android/iOS (evita erro no Linux desktop)
     if (kIsWeb ||
         (defaultTargetPlatform != TargetPlatform.android &&
             defaultTargetPlatform != TargetPlatform.iOS)) {
@@ -339,5 +342,6 @@ final tripControllerProvider =
   return TripController(
     ref.watch(transitRepositoryProvider),
     ref.watch(alightingAlarmServiceProvider),
+    ref,
   );
 });

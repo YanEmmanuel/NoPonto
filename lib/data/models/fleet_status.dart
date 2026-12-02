@@ -15,8 +15,8 @@ class FleetOperatingStatus {
   });
 
   final bool isOperating;
-  final String statusCode; // 'operating' | 'night_service' | 'starting_soon' | 'out_of_service'
-  final String scheduleSource; // 'semob_official' | 'semob_teteu_night' | 'semob_sibling' | 'semob_default'
+  final String statusCode;
+  final String scheduleSource;
   final String firstDeparture;
   final String lastDeparture;
   final String estimatedEndOfService;

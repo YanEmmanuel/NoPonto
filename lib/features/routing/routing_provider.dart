@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/planned_route.dart';
+import '../../data/models/transit_stop.dart';
 import '../../data/repositories/transit_repository.dart';
 import '../map/providers/app_providers.dart';
 
@@ -22,8 +23,6 @@ class RoutingUiState {
 
   final PlaceSuggestion? origin;
   final PlaceSuggestion? destination;
-
-  /// `null` significa modo "Sair agora".
   final DateTime? departureTime;
   final bool isLoading;
   final String? errorMessage;
@@ -69,17 +68,15 @@ class RoutingUiState {
     return RoutingUiState(
       origin: origin ?? this.origin,
       destination: clearDestination ? null : (destination ?? this.destination),
-      departureTime: clearDepartureTime
-          ? null
-          : (departureTime ?? this.departureTime),
+      departureTime:
+          clearDepartureTime ? null : (departureTime ?? this.departureTime),
       isLoading: isLoading ?? this.isLoading,
       errorMessage: clearError ? null : (errorMessage ?? this.errorMessage),
       plan: clearPlan ? null : (plan ?? this.plan),
       selectedItineraryIndex:
           selectedItineraryIndex ?? this.selectedItineraryIndex,
-      pickingTarget: clearPickingTarget
-          ? null
-          : (pickingTarget ?? this.pickingTarget),
+      pickingTarget:
+          clearPickingTarget ? null : (pickingTarget ?? this.pickingTarget),
       isNavigating: isNavigating ?? this.isNavigating,
       activeLegIndex: activeLegIndex ?? this.activeLegIndex,
     );
@@ -92,18 +89,27 @@ class RoutingController extends StateNotifier<RoutingUiState> {
   final TransitRepository _repo;
   final Ref _ref;
 
+  PlaceSuggestion _buildCurrentLocationOrigin() {
+    final mapState = _ref.read(mapStateProvider);
+    return PlaceSuggestion(
+      id: 'gps:current',
+      title: 'Minha localização atual',
+      subtitle: 'João Pessoa - PB',
+      lat: mapState.userLat,
+      lng: mapState.userLng,
+      source: 'gps',
+    );
+  }
+
   void ensureDefaultOrigin() {
     if (state.origin != null) return;
-    final mapState = _ref.read(mapStateProvider);
+    state = state.copyWith(origin: _buildCurrentLocationOrigin());
+  }
+
+  void resetOriginToCurrentLocation() {
     state = state.copyWith(
-      origin: PlaceSuggestion(
-        id: 'gps:current',
-        title: 'Minha localização atual',
-        subtitle: 'João Pessoa - PB',
-        lat: mapState.userLat,
-        lng: mapState.userLng,
-        source: 'gps',
-      ),
+      origin: _buildCurrentLocationOrigin(),
+      clearError: true,
     );
   }
 
@@ -113,6 +119,33 @@ class RoutingController extends StateNotifier<RoutingUiState> {
 
   void setDestination(PlaceSuggestion place) {
     state = state.copyWith(destination: place, clearError: true);
+  }
+
+  void swapOriginAndDestination() {
+    final orig = state.origin;
+    final dest = state.destination;
+    if (orig == null || dest == null) return;
+    state = state.copyWith(
+      origin: dest,
+      destination: orig,
+      clearError: true,
+    );
+  }
+
+  Future<void> planRouteToStop(TransitStop stop) async {
+    state = state.copyWith(
+      origin: _buildCurrentLocationOrigin(),
+      destination: PlaceSuggestion(
+        id: 'stop:${stop.code}',
+        title: stop.displayLabel,
+        subtitle: stop.address,
+        lat: stop.lat,
+        lng: stop.lng,
+        source: 'stop',
+      ),
+      clearError: true,
+    );
+    await calculatePlan();
   }
 
   void setDepartureTime(DateTime? time) {
@@ -204,7 +237,6 @@ class RoutingController extends StateNotifier<RoutingUiState> {
   void startGuidedNavigation() {
     if (state.selectedItinerary == null) return;
     state = state.copyWith(isNavigating: true, activeLegIndex: 0);
-    // Inscreve no tempo real da primeira linha de ônibus do itinerário
     final firstTransit = state.selectedItinerary!.transitLegs.firstOrNull;
     if (firstTransit?.routeCode != null) {
       _ref

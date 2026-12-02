@@ -5,8 +5,6 @@ import 'package:socket_io_client/socket_io_client.dart' as io;
 import '../../core/config/app_config.dart';
 import '../models/live_vehicle.dart';
 
-/// Client WebSocket (Socket.IO) conectado EXCLUSIVAMENTE ao namespace `/realtime`
-/// da API NestJS do NoPonto.
 class NoPontoSocketClient {
   io.Socket? _socket;
   String? _activeRouteCode;
@@ -102,7 +100,6 @@ class NoPontoSocketClient {
     }
   }
 
-  /// Radar da Parada: anuncia presença anônima com heartbeat a cada 90s.
   void joinStopPresence(String stopCode, String sessionId) {
     connect();
     if (_activeStopCode != null && _activeStopCode != stopCode) {
@@ -141,7 +138,6 @@ class NoPontoSocketClient {
     }
   }
 
-  /// Crowdsourcing Passivo (Modo Viagem): envia telemetria anônima ao backend.
   void sendCrowdsourcePing({
     required String ephemeralSessionId,
     required String routeCode,

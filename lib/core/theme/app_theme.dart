@@ -8,8 +8,6 @@ export 'app_colors.dart';
 export 'app_spacing.dart';
 export 'app_typography.dart';
 
-/// Sistema de Tema Material You 3 Orgânico (Google Pixel / Google Maps feel)
-/// com paletas dedicadas inspiradas no Uber Light e Uber Dark.
 class AppTheme {
   const AppTheme._();
 
