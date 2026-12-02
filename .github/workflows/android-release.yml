@@ -33,6 +33,9 @@ jobs:
           distribution: "temurin"
           java-version: "17"
 
+      - name: Cache do Gradle
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Configurar Flutter (stable)
         uses: subosito/flutter-action@v2
         with:
@@ -62,8 +65,14 @@ jobs:
 
       - name: Compilar APK Release (Universal)
         run: |
-          flutter build apk --release \
-            --dart-define=API_BASE_URL=${{ steps.meta.outputs.api_url }}
+          # Maven Central às vezes responde 429; tenta novamente com espera crescente
+          for i in 1 2 3 4 5; do
+            flutter build apk --release \
+              --dart-define=API_BASE_URL=${{ steps.meta.outputs.api_url }} && break
+            if [ "$i" = "5" ]; then exit 1; fi
+            echo "Build falhou (tentativa $i), aguardando para repetir..."
+            sleep $((i * 45))
+          done
           cp build/app/outputs/flutter-apk/app-release.apk "${{ steps.meta.outputs.apk_name }}"
 
       - name: Publicar APK como Artifact do Workflow
