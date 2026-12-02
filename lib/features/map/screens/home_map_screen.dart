@@ -14,6 +14,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/cached_tile_provider.dart';
 import '../../../core/utils/fast_stop_clusterer.dart';
 import '../../../core/utils/freshness_helper.dart';
+import '../../../core/utils/live_vehicle_motion_engine.dart';
 import '../../../core/utils/polyline_interpolator.dart';
 import '../../../data/models/favorite_item.dart';
 import '../../../data/models/live_vehicle.dart';
@@ -50,36 +51,6 @@ class _UserLocationPose {
   final bool hasFix;
 }
 
-class _AnimatedVehicleTrack {
-  _AnimatedVehicleTrack({
-    required this.fromDistMeters,
-    required this.toDistMeters,
-    required this.fromLat,
-    required this.fromLng,
-    required this.toLat,
-    required this.toLng,
-    required this.bearing,
-    required this.direction,
-    required this.source,
-    required this.lastSeenAt,
-    required this.startedAtMs,
-    required this.durationMs,
-  });
-
-  final double fromDistMeters;
-  final double toDistMeters;
-  final double fromLat;
-  final double fromLng;
-  final double toLat;
-  final double toLng;
-  final double bearing;
-  final String direction;
-  final String source;
-  final DateTime lastSeenAt;
-  final int startedAtMs;
-  final int durationMs;
-}
-
 class HomeMapScreen extends ConsumerStatefulWidget {
   const HomeMapScreen({super.key});
 
@@ -107,7 +78,7 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
   final CachedDiskTileProvider _cachedTileProvider = CachedDiskTileProvider();
 
   PolylineInterpolator? _polylineInterpolator;
-  final Map<String, _AnimatedVehicleTrack> _vehicleTracks = {};
+  final LiveVehicleMotionEngine _motionEngine = LiveVehicleMotionEngine();
 
   final ValueNotifier<Map<String, InterpolatedPose>> _posesNotifier =
       ValueNotifier<Map<String, InterpolatedPose>>(const {});
@@ -379,11 +350,17 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
 
     if (route == null || route.polylineCoordinates.length < 2) {
       _polylineInterpolator = null;
-      _vehicleTracks.clear();
+      _motionEngine.clear();
       _posesNotifier.value = const {};
       if (_animationTicker.isActive) _animationTicker.stop();
     } else {
+      _motionEngine.clear();
       _polylineInterpolator = PolylineInterpolator(route.polylineCoordinates);
+      final sortedStopDistances = route.stops
+          .map((s) => s.distanceMeters)
+          .toList()
+        ..sort();
+      _motionEngine.setStopDistances(sortedStopDistances);
       final mid =
           route.polylineCoordinates[route.polylineCoordinates.length ~/ 2];
       _moveCamera(
@@ -397,44 +374,18 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
 
   void _updateVehicleTracks(List<LiveVehicle> vehicles, int pollingIntervalMs) {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
-    final activePrefixes = vehicles.map((v) => v.vehiclePrefix).toSet();
-    final currentPoses =
-        Map<String, InterpolatedPose>.from(_posesNotifier.value);
+    _motionEngine.syncVehicles(
+      vehicles: vehicles,
+      pollingIntervalMs: pollingIntervalMs,
+      nowMs: nowMs,
+    );
 
-    _vehicleTracks.removeWhere((key, _) => !activePrefixes.contains(key));
-    currentPoses.removeWhere((key, _) => !activePrefixes.contains(key));
+    _posesNotifier.value = _motionEngine.step(
+      nowMs: nowMs,
+      interpolator: _polylineInterpolator,
+    );
 
-    for (final v in vehicles) {
-      final prevPose = currentPoses[v.vehiclePrefix];
-      double fromDist = prevPose?.distMeters ?? v.distMeters;
-      double toDist = v.distMeters;
-
-      final delta = toDist - fromDist;
-      if (delta < 0 && delta > -80) {
-        toDist = fromDist;
-      } else if (delta.abs() > 500) {
-        fromDist = toDist;
-      }
-
-      _vehicleTracks[v.vehiclePrefix] = _AnimatedVehicleTrack(
-        fromDistMeters: fromDist,
-        toDistMeters: toDist,
-        fromLat: prevPose?.lat ?? v.lat,
-        fromLng: prevPose?.lng ?? v.lng,
-        toLat: v.lat,
-        toLng: v.lng,
-        bearing: v.bearing,
-        direction: v.direction,
-        source: v.source,
-        lastSeenAt: v.lastSeenAt,
-        startedAtMs: nowMs,
-        durationMs: pollingIntervalMs.clamp(2000, 12000),
-      );
-    }
-
-    _posesNotifier.value = currentPoses;
-
-    if (_vehicleTracks.isNotEmpty) {
+    if (_motionEngine.isNotEmpty) {
       if (!_hasFocusedActiveRouteVehicles &&
           !_userTookCameraControl &&
           vehicles.isNotEmpty) {
@@ -450,7 +401,7 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
       if (!_animationTicker.isActive) {
         _animationTicker.start();
       }
-    } else if (_vehicleTracks.isEmpty && _animationTicker.isActive) {
+    } else if (_motionEngine.isEmpty && _animationTicker.isActive) {
       _animationTicker.stop();
     }
   }
@@ -460,30 +411,10 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
     if (nowMs - _lastFramePushMs < 16) return;
     _lastFramePushMs = nowMs;
 
-    final interpolator = _polylineInterpolator;
-    final nextPoses = <String, InterpolatedPose>{};
-
-    for (final entry in _vehicleTracks.entries) {
-      final track = entry.value;
-      final linearT = ((nowMs - track.startedAtMs) / track.durationMs)
-          .clamp(0.0, 1.0);
-      final easedT = Curves.easeOutCubic.transform(linearT);
-
-      if (interpolator != null && !interpolator.isEmpty) {
-        final dist = track.fromDistMeters +
-            (track.toDistMeters - track.fromDistMeters) * easedT;
-        nextPoses[entry.key] = interpolator.sampleAtDistance(dist);
-      } else {
-        nextPoses[entry.key] = PolylineInterpolator.lerpLatLng(
-          fromLat: track.fromLat,
-          fromLng: track.fromLng,
-          toLat: track.toLat,
-          toLng: track.toLng,
-          t: easedT,
-          fallbackBearing: track.bearing,
-        );
-      }
-    }
+    final nextPoses = _motionEngine.step(
+      nowMs: nowMs,
+      interpolator: _polylineInterpolator,
+    );
 
     _posesNotifier.value = nextPoses;
 
@@ -903,7 +834,7 @@ class _HomeMapScreenState extends ConsumerState<HomeMapScreen>
               final now = DateTime.now();
               return fm.MarkerLayer(
                 markers: poses.entries.map((entry) {
-                  final track = _vehicleTracks[entry.key];
+                  final track = _motionEngine.trackFor(entry.key);
                   final source = track?.source ?? 'official';
                   final freshness = FreshnessHelper.resolveLevel(
                     track?.lastSeenAt,

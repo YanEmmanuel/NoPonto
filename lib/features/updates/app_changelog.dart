@@ -17,6 +17,17 @@ class AppChangelog {
 
   static const List<VersionChangelog> history = [
     VersionChangelog(
+      version: '0.4.2',
+      releaseTitle: 'Ônibus reais andando continuamente pela rua em 60fps',
+      features: [
+        'Movimento contínuo em tempo real para ônibus oficiais e colaborativos: os veículos agora deslizam continuamente pelas ruas entre cada atualização do GPS, sem parar e travar.',
+        'Reconciliação elástica inteligente: acelera suavemente quando chega novo sinal à frente, desacelera naturalmente ao aproximar de paradas e nunca volta para trás.',
+      ],
+      fixes: [
+        'Ônibus parados no terminal ou sem sinal recente permanecem corretamente estacionados sem deslizar indevidamente.',
+      ],
+    ),
+    VersionChangelog(
       version: '0.4.1',
       releaseTitle: 'Rotas muito mais rápidas, GPS ao vivo e embarque estilo Uber',
       features: [

@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (e.g. v0.4.1)"
+        description: "Release tag (e.g. v0.4.2)"
         required: true
-        default: "v0.4.1"
+        default: "v0.4.2"
       api_base_url:
         description: "Production NoPonto API base URL"
         required: true

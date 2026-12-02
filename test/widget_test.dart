@@ -5,6 +5,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:noponto/app.dart';
 import 'package:noponto/core/utils/fast_stop_clusterer.dart';
 import 'package:noponto/core/utils/freshness_helper.dart';
+import 'package:noponto/core/utils/live_vehicle_motion_engine.dart';
 import 'package:noponto/core/utils/polyline_interpolator.dart';
 import 'package:noponto/data/local/local_sqlite_database.dart';
 import 'package:noponto/data/models/favorite_item.dart';
@@ -186,8 +187,8 @@ void main() {
     });
 
     test('resolves bundled changelog entry for current version', () {
-      final entry = AppChangelog.forVersion('v0.4.1+10');
-      expect(entry.version, '0.4.1');
+      final entry = AppChangelog.forVersion('v0.4.2+11');
+      expect(entry.version, '0.4.2');
       expect(entry.features, isNotEmpty);
       expect(entry.fixes, isNotEmpty);
     });
@@ -221,6 +222,136 @@ void main() {
       await notifier.dismissVersion('0.4.1');
       expect(notifier.state.shouldPromptUpdate, isFalse);
       expect(fakeService.dismissedVersion, '0.4.1');
+    });
+  });
+
+  group('LiveVehicleMotionEngine', () {
+    final interpolator = PolylineInterpolator([
+      [-34.8819, -7.1195],
+      [-34.8619, -7.1195],
+    ]);
+
+    test('glides live official bus smoothly between GPS updates without freezing', () {
+      final engine = LiveVehicleMotionEngine();
+      final baseTime = DateTime.utc(2026, 12, 2, 20, 0, 0);
+      final baseMs = baseTime.millisecondsSinceEpoch;
+
+      engine.syncVehicles(
+        vehicles: [
+          LiveVehicle(
+            vehiclePrefix: '0812',
+            routeCode: 'SAO0510',
+            lat: -7.1195,
+            lng: -34.8790,
+            bearing: 90,
+            speedKmh: 21.6,
+            direction: 'outbound',
+            distMeters: 300,
+            shapeProgress: 0.15,
+            lastSeenAt: baseTime,
+            lastMovedAt: baseTime,
+            freshness: 'live',
+            source: 'official',
+          ),
+        ],
+        pollingIntervalMs: 10000,
+        nowMs: baseMs,
+      );
+
+      double prevDist = 300;
+      for (var stepIdx = 1; stepIdx <= 80; stepIdx++) {
+        final poses = engine.step(
+          nowMs: baseMs + stepIdx * 100,
+          interpolator: interpolator,
+        );
+        final dist = poses['0812']!.distMeters;
+        expect(dist, greaterThanOrEqualTo(prevDist));
+        prevDist = dist;
+      }
+
+      expect(prevDist, greaterThan(335));
+      expect(prevDist, lessThanOrEqualTo(300 + LiveVehicleMotionEngine.maxLeadMeters));
+    });
+
+    test('never teleports backward on minor overshoot and keeps parked bus stationary', () {
+      final engine = LiveVehicleMotionEngine();
+      final baseTime = DateTime.utc(2026, 12, 2, 20, 0, 0);
+      final baseMs = baseTime.millisecondsSinceEpoch;
+
+      engine.syncVehicles(
+        vehicles: [
+          LiveVehicle(
+            vehiclePrefix: 'MOVING',
+            routeCode: 'SAO0510',
+            lat: -7.1195,
+            lng: -34.8790,
+            bearing: 90,
+            speedKmh: 25,
+            direction: 'outbound',
+            distMeters: 400,
+            shapeProgress: 0.2,
+            lastSeenAt: baseTime,
+            lastMovedAt: baseTime,
+            freshness: 'live',
+            source: 'official',
+          ),
+          LiveVehicle(
+            vehiclePrefix: 'PARKED',
+            routeCode: 'SAO0510',
+            lat: -7.1195,
+            lng: -34.8750,
+            bearing: 90,
+            speedKmh: 0,
+            direction: 'outbound',
+            distMeters: 800,
+            shapeProgress: 0.4,
+            lastSeenAt: baseTime,
+            lastMovedAt: baseTime.subtract(const Duration(seconds: 90)),
+            freshness: 'live',
+            source: 'official',
+          ),
+        ],
+        pollingIntervalMs: 10000,
+        nowMs: baseMs,
+      );
+
+      for (var i = 1; i <= 50; i++) {
+        engine.step(nowMs: baseMs + i * 100, interpolator: interpolator);
+      }
+
+      final movingBefore = engine.trackFor('MOVING')!.currentDistMeters;
+      final parkedAfter = engine.trackFor('PARKED')!.currentDistMeters;
+      expect(parkedAfter, closeTo(800, 0.5));
+      expect(movingBefore, greaterThan(425));
+
+      final t5 = baseTime.add(const Duration(seconds: 5));
+      engine.syncVehicles(
+        vehicles: [
+          LiveVehicle(
+            vehiclePrefix: 'MOVING',
+            routeCode: 'SAO0510',
+            lat: -7.1195,
+            lng: -34.8788,
+            bearing: 90,
+            speedKmh: 10,
+            direction: 'outbound',
+            distMeters: movingBefore - 20,
+            shapeProgress: 0.21,
+            lastSeenAt: t5,
+            lastMovedAt: t5,
+            freshness: 'live',
+            source: 'official',
+          ),
+        ],
+        pollingIntervalMs: 10000,
+        nowMs: t5.millisecondsSinceEpoch,
+      );
+
+      final posesAfter = engine.step(
+        nowMs: t5.millisecondsSinceEpoch + 100,
+        interpolator: interpolator,
+      );
+      expect(posesAfter['MOVING']!.distMeters, greaterThanOrEqualTo(movingBefore));
     });
   });
 
